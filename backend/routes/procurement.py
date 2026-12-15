@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, current_app, jsonify, request
 from ..extensions import db
 from ..models import Product, PurchaseOrder, PurchaseOrderItem, Supplier
+from ..tenancy import set_current_tenant
 from ..utils import current_user, roles_required
 from ..services.audit import record_audit
 
@@ -27,7 +28,10 @@ def supplier_from_token(token):
         value = f'{supplier_id}:{expires}'
         expected = hmac.new(str(current_app.config['SECRET_KEY']).encode(), value.encode(), hashlib.sha256).hexdigest()[:32]
         if int(expires) < int(time.time()) or not hmac.compare_digest(signature, expected): return None
-        return db.session.get(Supplier, int(supplier_id))
+        supplier = db.session.get(Supplier, int(supplier_id))
+        if supplier:
+            set_current_tenant(supplier.tenant_id)
+        return supplier
     except (ValueError, TypeError, UnicodeDecodeError): return None
 
 

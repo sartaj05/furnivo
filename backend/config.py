@@ -36,6 +36,7 @@ class Config:
     AUTO_SEED = os.getenv('AUTO_SEED', 'true').lower() == 'true'
     RATE_LIMIT_PER_MINUTE = int(os.getenv('RATE_LIMIT_PER_MINUTE', '120'))
     DEFAULT_DEPOSIT_PERCENT = int(os.getenv('DEFAULT_DEPOSIT_PERCENT', '30'))
+    PUBLIC_TENANT_SLUG = os.getenv('PUBLIC_TENANT_SLUG', 'furnivo-demo')
     BACKUP_FOLDER = os.getenv('BACKUP_FOLDER', str(BASE_DIR / 'backups'))
     EINVOICE_PROVIDER = os.getenv('EINVOICE_PROVIDER', 'demo')
     BACKGROUND_JOB_MODE = os.getenv('BACKGROUND_JOB_MODE', 'thread').lower()

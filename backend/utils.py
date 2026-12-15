@@ -3,13 +3,20 @@ from flask import jsonify
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
 from .extensions import db
 from .models import Order, ProjectOwnership, QuoteClientAccess, User
+from .tenancy import clear_current_tenant, set_current_tenant
 
 
 def current_user():
     identity = get_jwt_identity()
     if not identity:
+        clear_current_tenant()
         return None
-    return db.session.get(User, int(identity))
+    user = db.session.get(User, int(identity))
+    if user and user.active_tenant_id:
+        set_current_tenant(user.active_tenant_id)
+    else:
+        clear_current_tenant()
+    return user
 
 
 def client_quote_ids(user_id=None):
@@ -61,6 +68,8 @@ def roles_required(*roles):
             user = current_user()
             if not user or not user.is_active:
                 return jsonify({'message': 'Unauthorized'}), 401
+            if not user.active_tenant_id:
+                return jsonify({'message': 'Choose an active workspace before continuing.'}), 409
             if roles and user.role not in roles:
                 return jsonify({'message': 'Forbidden'}), 403
             return fn(*args, **kwargs)

@@ -1,12 +1,13 @@
 from datetime import date
 from decimal import Decimal
 import re
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import or_
 from ..extensions import db
 from ..models import Lead, LeadNote, LeadTask, User
 from ..utils import current_user, roles_required
 from ..services.notifications import create_notification, notify_roles
+from ..tenancy import set_public_tenant
 
 leads_bp = Blueprint('leads', __name__)
 STAGES = {'New', 'Qualified', 'Proposal', 'Won', 'Lost'}
@@ -77,6 +78,7 @@ def create_public_contact_inquiry():
     if interest not in CONTACT_INTERESTS:
         return jsonify({'message': 'Please choose a valid enquiry type.'}), 400
 
+    set_public_tenant(db.session, current_app.config.get('PUBLIC_TENANT_SLUG', 'furnivo-demo'))
     lead = Lead(
         name=name,
         company=company,

@@ -30,6 +30,41 @@ def test_tenant_plans_branding_and_checkout(client, admin_headers):
     assert checkout.json['plan'] == 'Growth'
 
 
+def test_workspace_switch_isolates_business_records(client, admin_headers):
+    original = client.get('/api/tenants', headers=admin_headers).json['active_tenant_id']
+    created = client.post('/api/tenants', headers=admin_headers, json={'name': 'Isolation Workspace'})
+    assert created.status_code == 201
+    isolated_tenant = created.json['tenant']['id']
+
+    product = client.post('/api/products', headers=admin_headers, json={
+        'sku': 'TENANT-ONLY-001',
+        'name': 'Tenant Only Product',
+        'category': 'Furniture',
+        'price': 1200,
+    })
+    customer = client.post('/api/customers', headers=admin_headers, json={
+        'company': 'Tenant Only Customer',
+        'contact_name': 'Workspace Contact',
+    })
+    assert product.status_code == 201
+    assert customer.status_code == 201
+
+    switched_back = client.post(f'/api/tenants/{original}/switch', headers=admin_headers)
+    assert switched_back.status_code == 200
+    assert switched_back.json['active_tenant_id'] == original
+
+    products = client.get('/api/products', headers=admin_headers)
+    customers = client.get('/api/customers', headers=admin_headers)
+    assert products.status_code == 200
+    assert customers.status_code == 200
+    assert all(item['sku'] != 'TENANT-ONLY-001' for item in products.json['items'])
+    assert all(item['company'] != 'Tenant Only Customer' for item in customers.json['items'])
+
+    switched_again = client.post(f'/api/tenants/{isolated_tenant}/switch', headers=admin_headers)
+    assert switched_again.status_code == 200
+    assert any(item['sku'] == 'TENANT-ONLY-001' for item in client.get('/api/products', headers=admin_headers).json['items'])
+
+
 def test_payment_provider_status_and_signed_webhook(monkeypatch, client, admin_headers):
     status = client.get('/api/payments/provider-status', headers=admin_headers)
     assert status.status_code == 200

@@ -6,7 +6,8 @@ from flask_jwt_extended import create_access_token, jwt_required
 from sqlalchemy import func
 from werkzeug.security import check_password_hash, generate_password_hash
 from ..extensions import db
-from ..models import MfaChallenge, MfaSetting, PasswordResetToken, RefreshSession, StaffInvitation, User
+from ..models import MfaChallenge, MfaSetting, PasswordResetToken, RefreshSession, StaffInvitation, TenantMembership, User
+from ..tenancy import set_public_tenant
 from ..utils import current_user, roles_required
 
 auth_bp = Blueprint('auth', __name__)
@@ -73,6 +74,10 @@ def register():
         role='client',
     )
     db.session.add(user)
+    tenant = set_public_tenant(db.session, current_app.config.get('PUBLIC_TENANT_SLUG', 'furnivo-demo'))
+    db.session.flush()
+    db.session.add(TenantMembership(tenant_id=tenant.id, user_id=user.id, role='Client', status='Active'))
+    user.active_tenant_id = tenant.id
     db.session.commit()
     return auth_payload(user, 201)
 
@@ -89,9 +94,11 @@ def accept_invite():
         return jsonify({'message': 'Use a 10+ character password with upper, lower and numeric characters.'}), 400
     if db.session.scalar(db.select(User).where(func.lower(User.email) == invitation.email)):
         return jsonify({'message': 'An account with this email already exists.'}), 409
-    user = User(name=invitation.name, email=invitation.email, password_hash=generate_password_hash(password), role=invitation.role)
+    user = User(name=invitation.name, email=invitation.email, password_hash=generate_password_hash(password), role=invitation.role, active_tenant_id=invitation.tenant_id)
     invitation.accepted_at = datetime.now(timezone.utc)
-    db.session.add(user); db.session.commit()
+    db.session.add(user); db.session.flush()
+    db.session.add(TenantMembership(tenant_id=invitation.tenant_id, user_id=user.id, role=invitation.role.title(), status='Active'))
+    db.session.commit()
     return jsonify({'message': 'Invitation accepted. You can now sign in.', 'user': user.public_dict(), 'mode': 'api'})
 
 

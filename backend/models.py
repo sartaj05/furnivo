@@ -12,6 +12,17 @@ class TimestampMixin:
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
+class TenantScopedMixin:
+    """Marker and ownership column for records owned by a workspace."""
+
+    tenant_id = db.Column(
+        db.Integer,
+        db.ForeignKey('tenants.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+
+
 class User(TimestampMixin, db.Model):
     __tablename__ = 'users'
 
@@ -52,7 +63,7 @@ class PasswordResetToken(TimestampMixin, db.Model):
         return not self.used_at and expiry > utcnow()
 
 
-class StaffInvitation(TimestampMixin, db.Model):
+class StaffInvitation(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'staff_invitations'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -108,7 +119,7 @@ class MfaChallenge(TimestampMixin, db.Model):
     consumed_at = db.Column(db.DateTime(timezone=True))
     user = db.relationship('User')
 
-class Product(TimestampMixin, db.Model):
+class Product(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'products'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -140,7 +151,7 @@ class Product(TimestampMixin, db.Model):
         }
 
 
-class ProductVariant(TimestampMixin, db.Model):
+class ProductVariant(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'product_variants'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -163,7 +174,7 @@ class ProductVariant(TimestampMixin, db.Model):
             'price_delta': float(self.price_delta or 0), 'stock_status': self.stock_status,
         }
 
-class Quote(TimestampMixin, db.Model):
+class Quote(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'quotes'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -221,7 +232,7 @@ class Quote(TimestampMixin, db.Model):
         }
 
 
-class QuoteItem(TimestampMixin, db.Model):
+class QuoteItem(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'quote_items'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -255,7 +266,7 @@ class QuoteItem(TimestampMixin, db.Model):
         }
 
 
-class FurnitureConfiguration(TimestampMixin, db.Model):
+class FurnitureConfiguration(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'furniture_configurations'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -296,7 +307,7 @@ class FurnitureConfiguration(TimestampMixin, db.Model):
         }
 
 
-class QuoteClientAccess(TimestampMixin, db.Model):
+class QuoteClientAccess(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'quote_client_access'
     __table_args__ = (db.UniqueConstraint('quote_id', 'user_id', name='uq_quote_client_access'),)
 
@@ -320,7 +331,7 @@ class QuoteClientAccess(TimestampMixin, db.Model):
         }
 
 
-class QuoteRevision(TimestampMixin, db.Model):
+class QuoteRevision(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'quote_revisions'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -350,7 +361,7 @@ class QuoteRevision(TimestampMixin, db.Model):
         }
 
 
-class Order(TimestampMixin, db.Model):
+class Order(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'orders'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -386,7 +397,7 @@ class Order(TimestampMixin, db.Model):
         }
 
 
-class ProjectUpdate(TimestampMixin, db.Model):
+class ProjectUpdate(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'project_updates'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -400,7 +411,7 @@ class ProjectUpdate(TimestampMixin, db.Model):
         return {'id': self.id, 'body': self.body, 'author': self.author.name if self.author else 'Team', 'created_at': self.created_at.isoformat()}
 
 
-class InventoryItem(TimestampMixin, db.Model):
+class InventoryItem(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'inventory_items'
     __table_args__ = (db.UniqueConstraint('product_id', 'variant_id', name='uq_inventory_product_variant'),)
 
@@ -441,7 +452,7 @@ class InventoryItem(TimestampMixin, db.Model):
         }
 
 
-class Notification(TimestampMixin, db.Model):
+class Notification(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'notifications'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -473,7 +484,7 @@ class Notification(TimestampMixin, db.Model):
         }
 
 
-class NotificationDelivery(TimestampMixin, db.Model):
+class NotificationDelivery(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'notification_deliveries'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -503,7 +514,7 @@ class NotificationDelivery(TimestampMixin, db.Model):
         }
 
 
-class Invoice(TimestampMixin, db.Model):
+class Invoice(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'invoices'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -569,7 +580,7 @@ class Invoice(TimestampMixin, db.Model):
         }
 
 
-class Payment(TimestampMixin, db.Model):
+class Payment(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'payments'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -584,7 +595,7 @@ class Payment(TimestampMixin, db.Model):
         return {'id': self.id, 'amount': float(self.amount or 0), 'method': self.method, 'reference': self.reference, 'paid_at': self.paid_at.isoformat()}
 
 
-class Supplier(TimestampMixin, db.Model):
+class Supplier(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'suppliers'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -598,7 +609,7 @@ class Supplier(TimestampMixin, db.Model):
         return {'id': self.id, 'name': self.name, 'email': self.email, 'phone': self.phone, 'notes': self.notes, 'is_active': self.is_active}
 
 
-class PurchaseOrder(TimestampMixin, db.Model):
+class PurchaseOrder(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'purchase_orders'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -624,7 +635,7 @@ class PurchaseOrder(TimestampMixin, db.Model):
         return {'id': self.id, 'po_number': self.po_number, 'supplier_id': self.supplier_id, 'supplier': self.supplier.name if self.supplier else None, 'status': self.status, 'order_date': self.order_date.isoformat(), 'expected_date': self.expected_date.isoformat() if self.expected_date else None, 'supplier_quote_ref': self.supplier_quote_ref, 'actual_delivery_date': self.actual_delivery_date.isoformat() if self.actual_delivery_date else None, 'landed_cost': float(self.landed_cost or 0), 'quality_rating': float(self.quality_rating or 0), 'notes': self.notes, 'total': float(self.total), 'items': [item.to_dict() for item in self.items]}
 
 
-class PurchaseOrderItem(TimestampMixin, db.Model):
+class PurchaseOrderItem(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'purchase_order_items'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -642,7 +653,7 @@ class PurchaseOrderItem(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'product_id': self.product_id, 'description': self.description, 'quantity': float(self.quantity or 0), 'unit_cost': float(self.unit_cost or 0), 'line_total': float(self.line_total)}
 
 
-class AuditLog(TimestampMixin, db.Model):
+class AuditLog(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'audit_logs'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -657,7 +668,7 @@ class AuditLog(TimestampMixin, db.Model):
         return {'id': self.id, 'user': self.user.public_dict() if self.user else None, 'action': self.action, 'resource_type': self.resource_type, 'resource_id': self.resource_id, 'detail': self.detail, 'created_at': self.created_at.isoformat()}
 
 
-class PaymentIntent(TimestampMixin, db.Model):
+class PaymentIntent(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'payment_intents'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -673,7 +684,7 @@ class PaymentIntent(TimestampMixin, db.Model):
         return {'id': self.id, 'invoice_id': self.invoice_id, 'provider': self.provider, 'external_id': self.external_id, 'checkout_url': self.checkout_url, 'amount': float(self.amount or 0), 'status': self.status}
 
 
-class PaymentReconciliation(TimestampMixin, db.Model):
+class PaymentReconciliation(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'payment_reconciliations'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -692,7 +703,7 @@ class PaymentReconciliation(TimestampMixin, db.Model):
         return {'id': self.id, 'invoice_id': self.invoice_id, 'invoice_number': self.invoice.invoice_number if self.invoice else None, 'customer': self.invoice.customer_name if self.invoice else None, 'provider': self.provider, 'external_id': self.external_id, 'amount': float(self.amount or 0), 'refunded_amount': float(self.refunded_amount or 0), 'refundable_amount': float(max((self.amount or 0) - (self.refunded_amount or 0), 0)), 'status': self.status, 'refund_status': self.refund_status, 'provider_refund_id': self.provider_refund_id, 'dispute_reason': self.dispute_reason, 'created_at': self.created_at.isoformat()}
 
 
-class EInvoice(TimestampMixin, db.Model):
+class EInvoice(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'e_invoices'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -717,7 +728,7 @@ class EInvoice(TimestampMixin, db.Model):
         return {'id': self.id, 'invoice_id': self.invoice_id, 'invoice_number': self.invoice.invoice_number if self.invoice else None, 'customer': self.invoice.customer_name if self.invoice else None, 'gstin': self.gstin, 'place_of_supply': self.place_of_supply, 'tax_mode': self.tax_mode, 'hsn_summary': hsn_summary, 'cgst_amount': float(self.cgst_amount or 0), 'sgst_amount': float(self.sgst_amount or 0), 'igst_amount': float(self.igst_amount or 0), 'irn': self.irn, 'acknowledgement_number': self.acknowledgement_number, 'status': self.status, 'eway_bill_number': self.eway_bill_number, 'created_at': self.created_at.isoformat()}
 
 
-class PaymentOperation(TimestampMixin, db.Model):
+class PaymentOperation(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'payment_operations'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -736,7 +747,7 @@ class PaymentOperation(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'operation_key': self.operation_key, 'operation_type': self.operation_type, 'invoice_id': self.invoice_id, 'reconciliation_id': self.reconciliation_id, 'provider': self.provider, 'external_id': self.external_id, 'amount': float(self.amount or 0), 'status': self.status, 'message': self.message, 'created_at': self.created_at.isoformat()}
 
 
-class BackgroundJob(TimestampMixin, db.Model):
+class BackgroundJob(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'background_jobs'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -755,7 +766,7 @@ class BackgroundJob(TimestampMixin, db.Model):
         return {'id': self.id, 'job_type': self.job_type, 'status': self.status, 'payload': payload, 'result': result, 'error': self.error, 'created_at': self.created_at.isoformat(), 'updated_at': self.updated_at.isoformat()}
 
 
-class Contract(TimestampMixin, db.Model):
+class Contract(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'contracts'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -774,7 +785,7 @@ class Contract(TimestampMixin, db.Model):
         return {'id': self.id, 'contract_number': self.contract_number, 'quote_id': self.quote_id, 'quote_number': self.quote.quote_number if self.quote else None, 'customer': self.quote.customer_name if self.quote else None, 'title': self.title, 'terms': self.terms, 'status': self.status, 'locked': self.locked, 'signed_at': self.signed_at.isoformat() if self.signed_at else None, 'signatures': [signature.to_dict() for signature in self.signatures]}
 
 
-class ContractSignature(TimestampMixin, db.Model):
+class ContractSignature(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'contract_signatures'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -790,7 +801,7 @@ class ContractSignature(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'signer_name': self.signer_name, 'signer_email': self.signer_email, 'signer_role': self.signer_role, 'signature_text': self.signature_text, 'signed_at': self.signed_at.isoformat()}
 
 
-class ProjectSupportTicket(TimestampMixin, db.Model):
+class ProjectSupportTicket(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'project_support_tickets'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -806,7 +817,7 @@ class ProjectSupportTicket(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'subject': self.subject, 'message': self.message, 'status': self.status, 'response': self.response, 'created_at': self.created_at.isoformat(), 'updated_at': self.updated_at.isoformat()}
 
 
-class DeliverySchedule(TimestampMixin, db.Model):
+class DeliverySchedule(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'delivery_schedules'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -830,7 +841,7 @@ class DeliverySchedule(TimestampMixin, db.Model):
         return {'id': self.id, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.order.customer_name if self.order else None, 'schedule_type': self.schedule_type, 'scheduled_date': self.scheduled_date.isoformat(), 'time_slot': self.time_slot, 'assigned_team': self.assigned_team, 'eta': self.eta, 'driver_name': self.driver_name, 'driver_phone': self.driver_phone, 'route_order': self.route_order, 'customer_confirmed': self.customer_confirmed, 'status': self.status, 'proof_url': self.proof_url, 'notes': self.notes}
 
 
-class Branch(TimestampMixin, db.Model):
+class Branch(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'branches'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -843,7 +854,7 @@ class Branch(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'name': self.name, 'code': self.code, 'address': self.address, 'manager': self.manager, 'is_active': self.is_active}
 
 
-class UserBranch(TimestampMixin, db.Model):
+class UserBranch(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'user_branches'
     __table_args__ = (db.UniqueConstraint('user_id', 'branch_id', name='uq_user_branch'),)
 
@@ -900,7 +911,7 @@ class Subscription(TimestampMixin, db.Model):
     tenant = db.relationship('Tenant', back_populates='subscription')
     def to_dict(self): return {'id': self.id, 'tenant_id': self.tenant_id, 'provider': self.provider, 'external_id': self.external_id, 'plan': self.plan, 'status': self.status, 'seats': self.seats, 'monthly_amount': float(self.monthly_amount or 0), 'current_period_end': self.current_period_end.isoformat() if self.current_period_end else None}
 
-class Warehouse(TimestampMixin, db.Model):
+class Warehouse(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'warehouses'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -914,7 +925,7 @@ class Warehouse(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'name': self.name, 'address': self.address, 'manager': self.manager, 'branch_id': self.branch_id, 'branch': self.branch.name if self.branch else None, 'is_active': self.is_active}
 
 
-class WarehouseStock(TimestampMixin, db.Model):
+class WarehouseStock(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'warehouse_stock'
     __table_args__ = (db.UniqueConstraint('warehouse_id', 'product_id', 'variant_id', name='uq_warehouse_stock_selection'),)
 
@@ -931,7 +942,7 @@ class WarehouseStock(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'warehouse_id': self.warehouse_id, 'warehouse': self.warehouse.name if self.warehouse else None, 'product_id': self.product_id, 'product': self.product.name if self.product else None, 'sku': self.variant.sku if self.variant else self.product.sku if self.product else None, 'quantity': float(self.quantity or 0), 'reserved_quantity': float(self.reserved_quantity or 0), 'available_quantity': float(max((self.quantity or 0) - (self.reserved_quantity or 0), 0))}
 
 
-class StockMovement(TimestampMixin, db.Model):
+class StockMovement(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'stock_movements'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -949,7 +960,7 @@ class StockMovement(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'from_warehouse': self.from_warehouse.name if self.from_warehouse else None, 'to_warehouse': self.to_warehouse.name if self.to_warehouse else None, 'product': self.product.name if self.product else None, 'quantity': float(self.quantity or 0), 'movement_type': self.movement_type, 'reference': self.reference, 'created_at': self.created_at.isoformat()}
 
 
-class ReturnRequest(TimestampMixin, db.Model):
+class ReturnRequest(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'return_requests'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -968,7 +979,7 @@ class ReturnRequest(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'invoice_id': self.invoice_id, 'customer': self.customer_name, 'reason': self.reason, 'amount': float(self.amount or 0), 'status': self.status, 'notes': self.notes, 'credit_note': self.credit_note.to_dict() if self.credit_note else None, 'created_at': self.created_at.isoformat()}
 
 
-class CreditNote(TimestampMixin, db.Model):
+class CreditNote(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'credit_notes'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -981,7 +992,7 @@ class CreditNote(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'credit_note_number': self.credit_note_number, 'amount': float(self.amount or 0), 'status': self.status}
 
 
-class QuotePreset(TimestampMixin, db.Model):
+class QuotePreset(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'quote_presets'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1003,7 +1014,7 @@ class QuotePreset(TimestampMixin, db.Model):
         return {'id': self.id, 'name': self.name, 'kind': self.kind, 'room': self.room, 'description': self.description, 'discount_percent': float(self.discount_percent or 0), 'items': items}
 
 
-class CustomerPricing(TimestampMixin, db.Model):
+class CustomerPricing(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'customer_pricing'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1015,7 +1026,7 @@ class CustomerPricing(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'customer_id': self.customer_id, 'customer': self.customer.company if self.customer else None, 'tier': self.tier, 'discount_percent': float(self.discount_percent or 0)}
 
 
-class ProductionJob(TimestampMixin, db.Model):
+class ProductionJob(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'production_jobs'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1038,7 +1049,7 @@ class ProductionJob(TimestampMixin, db.Model):
         return {'id': self.id, 'job_number': self.job_number, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.order.customer_name if self.order else None, 'status': self.status, 'production_status': self.order.production_status if self.order else None, 'scheduled_start': self.scheduled_start.isoformat() if self.scheduled_start else None, 'due_date': self.due_date.isoformat() if self.due_date else None, 'assigned_team': self.assigned_team, 'wastage_percent': float(self.wastage_percent or 0), 'notes': self.notes, 'bom_items': [item.to_dict() for item in self.bom_items], 'tasks': [item.to_dict() for item in self.tasks], 'inspections': [item.to_dict() for item in self.inspections], 'handoff': self.handoffs[0].to_dict() if self.handoffs else None}
 
 
-class BomItem(TimestampMixin, db.Model):
+class BomItem(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'bom_items'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1059,7 +1070,7 @@ class BomItem(TimestampMixin, db.Model):
         return {'id': self.id, 'product_id': self.product_id, 'product': self.product.name if self.product else None, 'description': self.description, 'quantity': float(self.quantity or 0), 'unit': self.unit, 'wastage_percent': float(self.wastage_percent or 0), 'planned_quantity': float(planned_quantity), 'unit_cost': float(self.unit_cost or 0), 'labor_cost': float(self.labor_cost or 0), 'material_cost': float(planned_quantity * (self.unit_cost or 0)), 'total_cost': float((planned_quantity * (self.unit_cost or 0)) + (self.labor_cost or 0)), 'status': self.status}
 
 
-class ProductionTask(TimestampMixin, db.Model):
+class ProductionTask(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'production_tasks'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1079,7 +1090,7 @@ class ProductionTask(TimestampMixin, db.Model):
     def to_dict(self): return {'id': self.id, 'production_job_id': self.production_job_id, 'job_number': self.production_job.job_number if self.production_job else None, 'name': self.name, 'stage': self.stage, 'assigned_worker': self.assigned_worker, 'machine': self.machine, 'dependency_id': self.dependency_id, 'planned_start': self.planned_start.isoformat() if self.planned_start else None, 'planned_end': self.planned_end.isoformat() if self.planned_end else None, 'actual_minutes': self.actual_minutes, 'status': self.status}
 
 
-class QualityInspection(TimestampMixin, db.Model):
+class QualityInspection(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'quality_inspections'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1101,7 +1112,7 @@ class QualityInspection(TimestampMixin, db.Model):
         return {'id': self.id, 'production_job_id': self.production_job_id, 'job_number': self.production_job.job_number if self.production_job else None, 'inspector': self.inspector.public_dict() if self.inspector else None, 'status': self.status, 'checklist': checklist, 'defects': defects, 'photo_url': self.photo_url, 'notes': self.notes, 'rework_cost': float(self.rework_cost or 0), 'approved_at': self.approved_at.isoformat() if self.approved_at else None}
 
 
-class ProductionHandoff(TimestampMixin, db.Model):
+class ProductionHandoff(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'production_handoffs'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1119,7 +1130,7 @@ class ProductionHandoff(TimestampMixin, db.Model):
         return {'id': self.id, 'production_job_id': self.production_job_id, 'job_number': self.production_job.job_number if self.production_job else None, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.order.customer_name if self.order else None, 'status': self.status, 'notes': self.notes, 'handed_at': self.handed_at.isoformat() if self.handed_at else None, 'handed_by': self.handed_by.public_dict() if self.handed_by else None}
 
 
-class Customer(TimestampMixin, db.Model):
+class Customer(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'customers'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1141,7 +1152,7 @@ class Customer(TimestampMixin, db.Model):
             'is_active': self.is_active,
         }
 
-class Lead(TimestampMixin, db.Model):
+class Lead(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'leads'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1170,7 +1181,7 @@ class Lead(TimestampMixin, db.Model):
         }
 
 
-class LeadNote(TimestampMixin, db.Model):
+class LeadNote(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'lead_notes'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1184,7 +1195,7 @@ class LeadNote(TimestampMixin, db.Model):
         return {'id': self.id, 'body': self.body, 'author': self.author.name if self.author else 'Team', 'created_at': self.created_at.isoformat()}
 
 
-class LeadTask(TimestampMixin, db.Model):
+class LeadTask(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'lead_tasks'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1204,7 +1215,7 @@ class LeadTask(TimestampMixin, db.Model):
         }
 
 
-class MediaAsset(TimestampMixin, db.Model):
+class MediaAsset(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'media_assets'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1225,7 +1236,7 @@ class MediaAsset(TimestampMixin, db.Model):
         return {'id': self.id, 'provider': self.provider, 'public_id': self.public_id, 'url': self.url, 'resource_type': self.resource_type, 'folder': self.folder, 'entity_type': self.entity_type, 'entity_id': self.entity_id, 'original_filename': self.original_filename, 'bytes': self.bytes, 'is_active': self.is_active, 'uploaded_by': self.uploaded_by.public_dict() if self.uploaded_by else None, 'created_at': self.created_at.isoformat()}
 
 
-class FieldVisit(TimestampMixin, db.Model):
+class FieldVisit(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'field_visits'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1258,7 +1269,7 @@ class FieldVisit(TimestampMixin, db.Model):
         return {'id': self.id, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.order.customer_name if self.order else None, 'schedule_id': self.schedule_id, 'visit_type': self.visit_type, 'status': self.status, 'assigned_to_id': self.assigned_to_id, 'assigned_to': self.assigned_to.public_dict() if self.assigned_to else None, 'scheduled_date': self.scheduled_date.isoformat(), 'qr_token': self.qr_token, 'proof_photo_url': self.proof_photo_url, 'customer_signature': self.customer_signature, 'gps_lat': float(self.gps_lat) if self.gps_lat is not None else None, 'gps_lng': float(self.gps_lng) if self.gps_lng is not None else None, 'check_in_at': self.check_in_at.isoformat() if self.check_in_at else None, 'check_out_at': self.check_out_at.isoformat() if self.check_out_at else None, 'time_minutes': self.time_minutes, 'materials': materials, 'notes': self.notes, 'offline_synced': self.offline_synced}
 
 
-class IntegrationConnection(TimestampMixin, db.Model):
+class IntegrationConnection(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'integration_connections'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1275,7 +1286,7 @@ class IntegrationConnection(TimestampMixin, db.Model):
         return {'id': self.id, 'name': self.name, 'provider': self.provider, 'base_url': self.base_url, 'external_account': self.external_account, 'credentials_ref': self.credentials_ref, 'status': self.status, 'is_enabled': self.is_enabled, 'last_sync_at': self.last_sync_at.isoformat() if self.last_sync_at else None}
 
 
-class SyncRun(TimestampMixin, db.Model):
+class SyncRun(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'sync_runs'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1292,7 +1303,7 @@ class SyncRun(TimestampMixin, db.Model):
         return {'id': self.id, 'connection_id': self.connection_id, 'provider': self.connection.provider if self.connection else None, 'entity': self.entity, 'status': self.status, 'records_synced': self.records_synced, 'error': self.error, 'started_at': self.started_at.isoformat(), 'completed_at': self.completed_at.isoformat() if self.completed_at else None}
 
 
-class Warranty(TimestampMixin, db.Model):
+class Warranty(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'warranties'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1313,7 +1324,7 @@ class Warranty(TimestampMixin, db.Model):
         return {'id': self.id, 'warranty_number': self.warranty_number, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.customer.company if self.customer else (self.order.customer_name if self.order else None), 'product_id': self.product_id, 'product': self.product.name if self.product else None, 'start_date': self.start_date.isoformat(), 'end_date': self.end_date.isoformat(), 'coverage': self.coverage, 'status': self.status, 'serial_number': self.serial_number}
 
 
-class ServiceTicket(TimestampMixin, db.Model):
+class ServiceTicket(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'service_tickets'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1342,7 +1353,7 @@ class ServiceTicket(TimestampMixin, db.Model):
         return {'id': self.id, 'ticket_number': self.ticket_number, 'warranty_id': self.warranty_id, 'warranty_number': self.warranty.warranty_number if self.warranty else None, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.customer.company if self.customer else (self.order.customer_name if self.order else None), 'subject': self.subject, 'description': self.description, 'priority': self.priority, 'status': self.status, 'assigned_to_id': self.assigned_to_id, 'assigned_to': self.assigned_to.public_dict() if self.assigned_to else None, 'sla_due': self.sla_due.isoformat() if self.sla_due else None, 'visit_date': self.visit_date.isoformat() if self.visit_date else None, 'parts_used': self.parts_used, 'technician_minutes': self.technician_minutes, 'customer_rating': self.customer_rating, 'customer_feedback': self.customer_feedback, 'resolution': self.resolution, 'created_at': self.created_at.isoformat(), 'updated_at': self.updated_at.isoformat()}
 
 
-class Department(TimestampMixin, db.Model):
+class Department(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'departments'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1354,7 +1365,7 @@ class Department(TimestampMixin, db.Model):
         return {'id': self.id, 'name': self.name, 'description': self.description, 'is_active': self.is_active}
 
 
-class UserDepartment(TimestampMixin, db.Model):
+class UserDepartment(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'user_departments'
     __table_args__ = (db.UniqueConstraint('user_id', 'department_id', name='uq_user_department'),)
 
@@ -1369,7 +1380,7 @@ class UserDepartment(TimestampMixin, db.Model):
         return {'id': self.id, 'user_id': self.user_id, 'user': self.user.public_dict() if self.user else None, 'department_id': self.department_id, 'department': self.department.name if self.department else None, 'role_title': self.role_title}
 
 
-class AccessPermission(TimestampMixin, db.Model):
+class AccessPermission(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'access_permissions'
     __table_args__ = (db.UniqueConstraint('user_id', 'permission', 'scope', name='uq_user_permission_scope'),)
 
@@ -1384,7 +1395,7 @@ class AccessPermission(TimestampMixin, db.Model):
         return {'id': self.id, 'user_id': self.user_id, 'permission': self.permission, 'scope': self.scope, 'is_enabled': self.is_enabled}
 
 
-class ProjectOwnership(TimestampMixin, db.Model):
+class ProjectOwnership(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'project_ownerships'
     __table_args__ = (db.UniqueConstraint('order_id', 'user_id', name='uq_project_owner'),)
 
@@ -1400,7 +1411,7 @@ class ProjectOwnership(TimestampMixin, db.Model):
         return {'id': self.id, 'order_id': self.order_id, 'order_number': self.order.order_number if self.order else None, 'customer': self.order.customer_name if self.order else None, 'user_id': self.user_id, 'owner': self.user.public_dict() if self.user else None, 'assigned_by': self.assigned_by.name if self.assigned_by else None}
 
 
-class ApprovalRequest(TimestampMixin, db.Model):
+class ApprovalRequest(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'approval_requests'
 
     id = db.Column(db.Integer, primary_key=True)

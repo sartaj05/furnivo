@@ -18,6 +18,7 @@ if __package__ in {None, ''}:
 from .config import Config
 from .extensions import db, jwt, migrate
 from .services.health import run_health_check
+from .tenancy import clear_current_tenant, register_tenant_guards
 
 
 def prepare_development_schema(app):
@@ -87,6 +88,7 @@ def repair_legacy_sqlite_columns(app):
 
 
 def create_app(config_object=Config):
+    register_tenant_guards()
     app = Flask(__name__)
     app.config.from_object(config_object)
 
@@ -102,6 +104,14 @@ def create_app(config_object=Config):
     )
 
     rate_buckets = {}
+
+    @app.before_request
+    def clear_request_tenant_context():
+        clear_current_tenant()
+
+    @app.teardown_request
+    def clear_request_tenant_context_after_request(_error):
+        clear_current_tenant()
 
     @app.before_request
     def operational_request_start():

@@ -7,6 +7,8 @@ from reportlab.pdfgen import canvas
 from ..extensions import db
 from ..models import Invoice, PaymentIntent, PaymentOperation, PaymentReconciliation, QuoteClientAccess
 from ..services.payments import create_checkout, payment_provider_status, request_provider_refund, settle_payment, verify_webhook_signature
+from ..tenancy import set_current_tenant
+from ..tenancy import set_current_tenant
 from ..utils import current_user, roles_required
 
 payments_bp = Blueprint('payments', __name__)
@@ -53,6 +55,18 @@ def webhook(provider):
         return jsonify({'message': 'External payment id is required.'}), 400
     payment_status = str(payload.get('status', 'paid')).lower()
     reconciliation = db.session.scalar(db.select(PaymentReconciliation).where(PaymentReconciliation.external_id == external_id))
+    if reconciliation:
+        set_current_tenant(reconciliation.tenant_id)
+    else:
+        intent = db.session.scalar(db.select(PaymentIntent).where(PaymentIntent.external_id == external_id))
+        if intent:
+            set_current_tenant(intent.tenant_id)
+    if reconciliation:
+        set_current_tenant(reconciliation.tenant_id)
+    else:
+        intent = db.session.scalar(db.select(PaymentIntent).where(PaymentIntent.external_id == external_id))
+        if intent:
+            set_current_tenant(intent.tenant_id)
     if reconciliation and payment_status in {'failed', 'disputed', 'chargeback'}:
         reconciliation.status = 'Disputed' if payment_status in {'disputed', 'chargeback'} else 'Failed'; reconciliation.dispute_reason = str(payload.get('reason', payload.get('dispute_reason', 'Provider webhook update'))); db.session.commit()
         return jsonify({'item': reconciliation.to_dict(), 'provider': provider, 'mode': 'api'})

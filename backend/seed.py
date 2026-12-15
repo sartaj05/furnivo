@@ -1,6 +1,7 @@
 from werkzeug.security import generate_password_hash
 from .extensions import db
 from .models import AccessPermission, ApprovalRequest, AuditLog, BomItem, Contract, CreditNote, Customer, CustomerPricing, Department, DeliverySchedule, EInvoice, FieldVisit, IntegrationConnection, InventoryItem, Invoice, Lead, LeadNote, LeadTask, Notification, Order, PaymentReconciliation, Product, ProductVariant, ProductionJob, ProjectOwnership, PurchaseOrder, PurchaseOrderItem, Quote, QuoteClientAccess, QuoteItem, QuotePreset, ProjectUpdate, ReturnRequest, ServiceTicket, StockMovement, Subscription, Supplier, SyncRun, Tenant, TenantMembership, User, UserDepartment, Warehouse, WarehouseStock, Warranty
+from .tenancy import clear_current_tenant, set_current_tenant
 
 
 DEMO_PRODUCTS = [
@@ -36,6 +37,8 @@ def seed_database():
         )
     db.session.commit()
     seed_tenants()
+    default_tenant = db.session.scalar(db.select(Tenant).where(Tenant.slug == 'furnivo-demo'))
+    set_current_tenant(default_tenant.id)
 
     for data in DEMO_PRODUCTS:
         if db.session.scalar(db.select(Product).where(Product.sku == data["sku"])):
@@ -73,6 +76,7 @@ def seed_database():
     seed_service_management()
     seed_integrations()
     seed_field_operations()
+    clear_current_tenant()
 
 
 def seed_tenants():
