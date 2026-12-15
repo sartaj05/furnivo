@@ -2,11 +2,12 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import time
 from datetime import date
 
 from backend.extensions import db
-from backend.models import Customer, Order, Quote, QuoteClientAccess, User
+from backend.models import Customer, MfaSetting, Order, Quote, QuoteClientAccess, User
 from backend.routes.auth import _failed_logins
 
 
@@ -112,6 +113,64 @@ def test_registered_client_can_sign_in_with_backend_credentials(client):
     assert login.status_code == 200
     assert login.json['user']['email'] == email
     assert login.json['user']['role'] == 'client'
+
+
+def test_email_verification_blocks_production_login_until_verified(monkeypatch, client, app):
+    sent = []
+    monkeypatch.setattr('backend.routes.auth.auth_email_configured', lambda: True)
+    monkeypatch.setattr('backend.routes.auth.send_auth_email', lambda recipient, subject, text: sent.append((recipient, subject, text)))
+    app.config['ENVIRONMENT'] = 'production'
+    app.config['REQUIRE_EMAIL_VERIFICATION'] = True
+    app.config['REQUIRE_MFA_FOR_ADMIN'] = False
+
+    email = 'verified-client@example.com'
+    registered = client.post('/api/auth/register', json={'name': 'Verified Client', 'email': email, 'password': 'Client1234'})
+    assert registered.status_code == 201
+    assert 'token' not in registered.json
+    assert sent and sent[0][0] == email
+
+    blocked = client.post('/api/auth/login', json={'email': email, 'password': 'Client1234'})
+    assert blocked.status_code == 403
+    assert blocked.json['code'] == 'email_verification_required'
+
+    token = re.search(r'token=([^\s]+)', sent[0][2]).group(1)
+    verified = client.post('/api/auth/verify-email', json={'token': token})
+    assert verified.status_code == 200
+    login = client.post('/api/auth/login', json={'email': email, 'password': 'Client1234'})
+    assert login.status_code == 200
+
+
+def test_production_admin_mfa_is_required(monkeypatch, client, app):
+    monkeypatch.setattr('backend.routes.auth.auth_email_configured', lambda: True)
+    monkeypatch.setattr('backend.routes.auth.send_auth_email', lambda *args: None)
+    app.config['ENVIRONMENT'] = 'production'
+    app.config['REQUIRE_EMAIL_VERIFICATION'] = False
+    app.config['REQUIRE_MFA_FOR_ADMIN'] = True
+
+    blocked = client.post('/api/auth/login', json={'email': 'admin@furnivo.demo', 'password': 'admin123'})
+    assert blocked.status_code == 403
+    assert blocked.json['code'] == 'mfa_setup_required'
+
+    with app.app_context():
+        admin = db.session.scalar(db.select(User).where(User.email == 'admin@furnivo.demo'))
+        admin.email_verified_at = __import__('datetime').datetime.now(__import__('datetime').timezone.utc)
+        db.session.add(MfaSetting(user_id=admin.id, enabled=True, method='email-otp'))
+        db.session.commit()
+
+    challenge = client.post('/api/auth/login', json={'email': 'admin@furnivo.demo', 'password': 'admin123'})
+    assert challenge.status_code == 202
+    assert challenge.json['mfa_required'] is True
+
+
+def test_client_cannot_access_another_clients_quote(client):
+    registered = client.post('/api/auth/register', json={'name': 'Second Client', 'email': 'second-client@example.com', 'password': 'Client1234'})
+    assert registered.status_code == 201
+    login = client.post('/api/auth/login', json={'email': 'second-client@example.com', 'password': 'Client1234'})
+    headers = {'Authorization': f"Bearer {login.json['token']}"}
+    history = client.get('/api/quotes/1/history', headers=headers)
+    response = client.post('/api/quotes/1/client-response', headers=headers, json={'action': 'Approved'})
+    assert history.status_code == 403
+    assert response.status_code == 403
 
 
 def test_client_cannot_access_admin_quotes(client):

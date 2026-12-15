@@ -33,6 +33,9 @@ class User(TimestampMixin, db.Model):
     role = db.Column(db.String(30), nullable=False, default='client', index=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     approval_limit = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    email_verified_at = db.Column(db.DateTime(timezone=True))
+    email_verification_token_hash = db.Column(db.String(128), unique=True, index=True)
+    email_verification_expires_at = db.Column(db.DateTime(timezone=True))
     active_tenant_id = db.Column(db.Integer, db.ForeignKey('tenants.id'), nullable=True, index=True)
     active_tenant = db.relationship('Tenant', foreign_keys=[active_tenant_id])
 
@@ -44,6 +47,7 @@ class User(TimestampMixin, db.Model):
             'role': self.role,
             'is_active': self.is_active,
             'approval_limit': float(self.approval_limit or 0),
+            'email_verified': bool(self.email_verified_at),
             'active_tenant_id': self.active_tenant_id,
         }
 
@@ -118,6 +122,16 @@ class MfaChallenge(TimestampMixin, db.Model):
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     consumed_at = db.Column(db.DateTime(timezone=True))
     user = db.relationship('User')
+
+
+class LoginAttempt(TimestampMixin, db.Model):
+    __tablename__ = 'login_attempts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(320), unique=True, nullable=False, index=True)
+    failed_attempts = db.Column(db.Integer, nullable=False, default=0)
+    locked_until = db.Column(db.DateTime(timezone=True))
+
 
 class Product(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'products'

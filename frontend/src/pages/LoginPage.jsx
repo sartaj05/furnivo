@@ -89,7 +89,7 @@ export default function LoginPage() {
             <p>Use any demo account below or your Flask-backed credentials.</p>
           </div>
 
-          {cameFromRegistration && <div className="success-message">Account created. Enter the password you just created to continue.</div>}
+          {cameFromRegistration && <div className="success-message">{location.state?.verificationRequired ? 'Account created. Check your email for a verification link before signing in.' : 'Account created. Enter the password you just created to continue.'}</div>}
 
           {!challenge && <><label>
             Email

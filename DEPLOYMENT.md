@@ -70,11 +70,17 @@ Every delivery is stored with its status, attempt count, error, and next retry t
 ```text
 DATABASE_URL          = Supabase PostgreSQL URL
 FRONTEND_ORIGINS     = https://YOUR-FRONTEND-URL
+PUBLIC_APP_URL       = https://YOUR-FRONTEND-URL
+PUBLIC_TENANT_SLUG   = furnivo-demo
 CLOUDINARY_URL       = Cloudinary secret URL
 SECRET_KEY            = generated secret
 JWT_SECRET_KEY        = generated secret
 AUTO_SEED             = false
 ENVIRONMENT          = production
+REQUIRE_EMAIL_VERIFICATION = true
+REQUIRE_MFA_FOR_ADMIN      = true
+AUTH_EMAIL_URL        = HTTP email provider endpoint
+AUTH_EMAIL_TOKEN      = HTTP email provider secret
 ```
 
 Render uses `/api/health` as the health check path. The endpoint performs a database query and reports the configured storage provider.
@@ -130,6 +136,8 @@ Vercel Hobby is intended for personal, non-commercial projects. Use the plan app
 - [ ] Cloudinary secret configured only on the backend.
 - [ ] `AUTO_SEED=false`.
 - [ ] Strong generated Flask and JWT secrets.
+- [ ] Authentication email provider configured for verification, password reset, and MFA codes.
+- [ ] Admin MFA enabled for every administrator before production access.
 - [ ] `FRONTEND_ORIGINS` contains only the deployed frontend URL.
 - [ ] `VITE_API_URL` points to `/api` on the deployed backend.
 - [ ] `/api/health` returns `ok: true`.

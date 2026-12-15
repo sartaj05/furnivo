@@ -256,6 +256,16 @@ export async function resetPassword(token, password) {
   }
 }
 
+export async function verifyEmail(token) {
+  try { return await backendRequest('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }) }
+  catch (error) { if (error.status) throw error; throw new Error('Email verification requires the connected backend.') }
+}
+
+export async function resendVerification(email) {
+  try { return await backendRequest('/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) }) }
+  catch (error) { if (error.status) throw error; throw new Error('Email verification requires the connected backend.') }
+}
+
 export async function verifyMfa(challengeId, code) {
   try { return await backendRequest('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ challenge_id: challengeId, code }) }) }
   catch (error) { if (error.status) throw error; throw new Error('MFA verification requires the connected backend.') }

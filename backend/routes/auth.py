@@ -6,7 +6,9 @@ from flask_jwt_extended import create_access_token, jwt_required
 from sqlalchemy import func
 from werkzeug.security import check_password_hash, generate_password_hash
 from ..extensions import db
-from ..models import MfaChallenge, MfaSetting, PasswordResetToken, RefreshSession, StaffInvitation, TenantMembership, User
+from ..models import LoginAttempt, MfaChallenge, MfaSetting, PasswordResetToken, RefreshSession, StaffInvitation, TenantMembership, User
+from ..services.auth_email import auth_email_configured, send_auth_email
+from ..models import utcnow
 from ..tenancy import set_public_tenant
 from ..utils import current_user, roles_required
 
@@ -37,20 +39,52 @@ def login_key(email):
 
 
 def login_lock(key):
-    item = _failed_logins.get(key)
-    if not item or not item.get('until'): return None
-    if item['until'] <= datetime.now(timezone.utc):
-        _failed_logins.pop(key, None); return None
+    item = db.session.scalar(db.select(LoginAttempt).where(LoginAttempt.key == key))
+    if not item or not item.locked_until: return None
+    until = item.locked_until.replace(tzinfo=timezone.utc) if item.locked_until.tzinfo is None else item.locked_until
+    if until <= datetime.now(timezone.utc):
+        item.failed_attempts = 0
+        item.locked_until = None
+        db.session.commit()
+        return None
     return item
 
 
 def record_login_failure(key):
-    item = _failed_logins.get(key) or {'attempts': 0, 'until': None}
-    item['attempts'] += 1
-    if item['attempts'] >= current_app.config.get('LOGIN_MAX_ATTEMPTS', 5):
-        item['until'] = datetime.now(timezone.utc) + timedelta(minutes=current_app.config.get('LOGIN_LOCKOUT_MINUTES', 15))
-    _failed_logins[key] = item
+    item = db.session.scalar(db.select(LoginAttempt).where(LoginAttempt.key == key))
+    if not item:
+        item = LoginAttempt(key=key, failed_attempts=0)
+        db.session.add(item)
+    item.failed_attempts += 1
+    if item.failed_attempts >= current_app.config.get('LOGIN_MAX_ATTEMPTS', 5):
+        item.locked_until = datetime.now(timezone.utc) + timedelta(minutes=current_app.config.get('LOGIN_LOCKOUT_MINUTES', 15))
+    db.session.commit()
     return item
+
+
+def clear_login_failures(email):
+    items = db.session.scalars(db.select(LoginAttempt).where(LoginAttempt.key.like(f'{email}:%'))).all()
+    for item in items:
+        item.failed_attempts = 0
+        item.locked_until = None
+
+
+def verification_link(token):
+    base = current_app.config.get('PUBLIC_APP_URL', 'http://localhost:5173').rstrip('/')
+    return f'{base}/#/verify-email?token={token}'
+
+
+def reset_link(token):
+    base = current_app.config.get('PUBLIC_APP_URL', 'http://localhost:5173').rstrip('/')
+    return f'{base}/#/reset-password?token={token}'
+
+
+def verification_email(user, raw_token):
+    return send_auth_email(
+        user.email,
+        'Verify your Furnivo email address',
+        f'Hello {user.name},\n\nVerify your Furnivo account using this link:\n{verification_link(raw_token)}\n\nThis link expires in 30 minutes.',
+    )
 
 
 @auth_bp.post('/register')
@@ -67,11 +101,18 @@ def register():
     if exists:
         return jsonify({'message': 'An account with this email already exists.'}), 409
 
+    requires_verification = current_app.config.get('REQUIRE_EMAIL_VERIFICATION', False)
+    if requires_verification and not auth_email_configured():
+        return jsonify({'message': 'Email verification is required, but the authentication email provider is not configured.'}), 503
+    raw_verification = secrets.token_urlsafe(32) if requires_verification else None
     user = User(
         name=name,
         email=email,
         password_hash=generate_password_hash(password),
         role='client',
+        email_verified_at=None if requires_verification else utcnow(),
+        email_verification_token_hash=token_hash(raw_verification) if raw_verification else None,
+        email_verification_expires_at=datetime.now(timezone.utc) + timedelta(minutes=30) if raw_verification else None,
     )
     db.session.add(user)
     tenant = set_public_tenant(db.session, current_app.config.get('PUBLIC_TENANT_SLUG', 'furnivo-demo'))
@@ -79,7 +120,49 @@ def register():
     db.session.add(TenantMembership(tenant_id=tenant.id, user_id=user.id, role='Client', status='Active'))
     user.active_tenant_id = tenant.id
     db.session.commit()
+    if raw_verification:
+        try:
+            verification_email(user, raw_verification)
+        except Exception:
+            current_app.logger.exception('Unable to deliver account verification email.')
+            return jsonify({'message': 'Account created, but the verification email could not be delivered. Request a new verification email.'}), 503
+        return jsonify({'message': 'Account created. Check your email to verify the account before signing in.', 'email': user.email, 'mode': 'api'}), 201
     return auth_payload(user, 201)
+
+
+@auth_bp.post('/verify-email')
+def verify_email():
+    raw_token = str((request.get_json(silent=True) or {}).get('token', '')).strip()
+    item = db.session.scalar(db.select(User).where(User.email_verification_token_hash == token_hash(raw_token))) if raw_token else None
+    expiry = item.email_verification_expires_at.replace(tzinfo=timezone.utc) if item and item.email_verification_expires_at and item.email_verification_expires_at.tzinfo is None else item.email_verification_expires_at if item else None
+    if not item or item.email_verified_at or not expiry or expiry <= datetime.now(timezone.utc):
+        return jsonify({'message': 'This verification link is invalid or expired.'}), 400
+    item.email_verified_at = utcnow()
+    item.email_verification_token_hash = None
+    item.email_verification_expires_at = None
+    db.session.commit()
+    return jsonify({'message': 'Email verified. You can now sign in.', 'mode': 'api'})
+
+
+@auth_bp.post('/resend-verification')
+def resend_verification():
+    email = str((request.get_json(silent=True) or {}).get('email', '')).strip().lower()
+    response = {'message': 'If an unverified account matches that email, verification instructions are ready.', 'mode': 'api'}
+    user = db.session.scalar(db.select(User).where(func.lower(User.email) == email, User.is_active.is_(True))) if email else None
+    if not user or user.email_verified_at:
+        return jsonify(response)
+    raw_token = secrets.token_urlsafe(32)
+    user.email_verification_token_hash = token_hash(raw_token)
+    user.email_verification_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    db.session.commit()
+    if current_app.config.get('ENVIRONMENT') != 'production':
+        response['verification_token'] = raw_token
+    else:
+        try:
+            verification_email(user, raw_token)
+        except Exception:
+            current_app.logger.exception('Unable to deliver account verification email.')
+    return jsonify(response)
 
 
 @auth_bp.post('/accept-invite')
@@ -94,7 +177,7 @@ def accept_invite():
         return jsonify({'message': 'Use a 10+ character password with upper, lower and numeric characters.'}), 400
     if db.session.scalar(db.select(User).where(func.lower(User.email) == invitation.email)):
         return jsonify({'message': 'An account with this email already exists.'}), 409
-    user = User(name=invitation.name, email=invitation.email, password_hash=generate_password_hash(password), role=invitation.role, active_tenant_id=invitation.tenant_id)
+    user = User(name=invitation.name, email=invitation.email, password_hash=generate_password_hash(password), role=invitation.role, active_tenant_id=invitation.tenant_id, email_verified_at=utcnow())
     invitation.accepted_at = datetime.now(timezone.utc)
     db.session.add(user); db.session.flush()
     db.session.add(TenantMembership(tenant_id=invitation.tenant_id, user_id=user.id, role=invitation.role.title(), status='Active'))
@@ -110,15 +193,20 @@ def login():
 
     key = login_key(email)
     locked = login_lock(key)
-    if locked: return jsonify({'message': 'Too many failed attempts. Try again later.', 'retry_after_seconds': max(1, int((locked['until'] - datetime.now(timezone.utc)).total_seconds()))}), 429
+    if locked:
+        until = locked.locked_until.replace(tzinfo=timezone.utc) if locked.locked_until.tzinfo is None else locked.locked_until
+        return jsonify({'message': 'Too many failed attempts. Try again later.', 'retry_after_seconds': max(1, int((until - datetime.now(timezone.utc)).total_seconds()))}), 429
     user = db.session.scalar(db.select(User).where(func.lower(User.email) == email))
     if not user or not user.is_active or not check_password_hash(user.password_hash, password):
         record_login_failure(key)
         return jsonify({'message': 'Invalid email or password'}), 401
     _failed_logins.pop(key, None)
+    clear_login_failures(email)
+    if current_app.config.get('REQUIRE_EMAIL_VERIFICATION', False) and not user.email_verified_at:
+        return jsonify({'message': 'Verify your email before signing in.', 'code': 'email_verification_required'}), 403
     if user.role == 'admin' and current_app.config.get('REQUIRE_MFA_FOR_ADMIN', False):
         setting = db.session.scalar(db.select(MfaSetting).where(MfaSetting.user_id == user.id))
-        if not setting or not setting.enabled: return jsonify({'message': 'MFA is required for administrator accounts.'}), 403
+        if not setting or not setting.enabled: return jsonify({'message': 'MFA is required for administrator accounts.', 'code': 'mfa_setup_required'}), 403
 
     setting = db.session.scalar(db.select(MfaSetting).where(MfaSetting.user_id == user.id))
     if setting and setting.enabled:
@@ -126,7 +214,16 @@ def login():
         challenge = MfaChallenge(user_id=user.id, code_hash=token_hash(code), expires_at=datetime.now(timezone.utc) + timedelta(minutes=5))
         db.session.add(challenge); db.session.commit()
         payload = {'mfa_required': True, 'challenge_id': challenge.id, 'mode': 'api'}
-        if current_app.config['ENVIRONMENT'] != 'production': payload['demo_code'] = code
+        if current_app.config['ENVIRONMENT'] != 'production':
+            payload['demo_code'] = code
+        else:
+            if not auth_email_configured():
+                return jsonify({'message': 'MFA email delivery is not configured.'}), 503
+            try:
+                send_auth_email(user.email, 'Your Furnivo sign-in code', f'Your one-time Furnivo sign-in code is {code}. It expires in 5 minutes.')
+            except Exception:
+                current_app.logger.exception('Unable to deliver MFA email.')
+                return jsonify({'message': 'The MFA code could not be delivered. Try again shortly.'}), 503
         return jsonify(payload), 202
     return auth_payload(user)
 
@@ -145,7 +242,13 @@ def forgot_password():
         raw_token = secrets.token_urlsafe(32)
         db.session.add(PasswordResetToken(user_id=user.id, token_hash=token_hash(raw_token), expires_at=datetime.now(timezone.utc) + timedelta(minutes=30)))
         db.session.commit()
-        if current_app.config['ENVIRONMENT'] != 'production': response['reset_token'] = raw_token
+        if current_app.config['ENVIRONMENT'] != 'production':
+            response['reset_token'] = raw_token
+        else:
+            try:
+                send_auth_email(user.email, 'Reset your Furnivo password', f'Use this secure link to reset your Furnivo password:\n{reset_link(raw_token)}\n\nThis link expires in 30 minutes.')
+            except Exception:
+                current_app.logger.exception('Unable to deliver password reset email.')
     return jsonify(response)
 
 
@@ -160,6 +263,7 @@ def reset_password():
     if not item or not item.is_valid() or not item.user or not item.user.is_active:
         return jsonify({'message': 'This reset link is invalid or expired.'}), 400
     item.user.password_hash = generate_password_hash(password); item.used_at = datetime.now(timezone.utc)
+    clear_login_failures(item.user.email)
     now = datetime.now(timezone.utc)
     for session in db.session.scalars(db.select(RefreshSession).where(RefreshSession.user_id == item.user_id, RefreshSession.revoked_at.is_(None))).all(): session.revoked_at = now
     db.session.commit()
@@ -215,12 +319,16 @@ def security_status():
 def enable_mfa():
     setting = db.session.scalar(db.select(MfaSetting).where(MfaSetting.user_id == current_user().id))
     if not setting: setting = MfaSetting(user_id=current_user().id); db.session.add(setting)
-    setting.enabled = True; db.session.commit(); return jsonify({'enabled': True, 'method': setting.method, 'message': 'MFA enabled. Future logins require a one-time code.', 'mode': 'api'})
+    setting.enabled = True
+    setting.method = 'email-otp' if current_app.config.get('ENVIRONMENT') == 'production' else 'demo-otp'
+    db.session.commit(); return jsonify({'enabled': True, 'method': setting.method, 'message': 'MFA enabled. Future logins require a one-time code.', 'mode': 'api'})
 
 
 @auth_bp.post('/mfa/disable')
 @roles_required('admin', 'sales', 'designer', 'client')
 def disable_mfa():
+    if current_user().role == 'admin' and current_app.config.get('REQUIRE_MFA_FOR_ADMIN', False):
+        return jsonify({'message': 'Administrator MFA is required by the production security policy.'}), 400
     setting = db.session.scalar(db.select(MfaSetting).where(MfaSetting.user_id == current_user().id))
     if setting: setting.enabled = False; db.session.commit()
     return jsonify({'enabled': False, 'mode': 'api'})
