@@ -689,13 +689,17 @@ class PaymentIntent(TenantScopedMixin, TimestampMixin, db.Model):
     invoice_id = db.Column(db.Integer, db.ForeignKey('invoices.id', ondelete='CASCADE'), nullable=False, index=True)
     provider = db.Column(db.String(30), nullable=False)
     external_id = db.Column(db.String(180), nullable=False, unique=True)
+    provider_payment_id = db.Column(db.String(180), nullable=False, default='')
     checkout_url = db.Column(db.String(500), nullable=False, default='')
     amount = db.Column(db.Numeric(12, 2), nullable=False)
     status = db.Column(db.String(40), nullable=False, default='created')
+    failure_code = db.Column(db.String(80), nullable=False, default='')
+    failure_message = db.Column(db.String(255), nullable=False, default='')
+    last_webhook_at = db.Column(db.DateTime(timezone=True))
     invoice = db.relationship('Invoice')
 
     def to_dict(self):
-        return {'id': self.id, 'invoice_id': self.invoice_id, 'provider': self.provider, 'external_id': self.external_id, 'checkout_url': self.checkout_url, 'amount': float(self.amount or 0), 'status': self.status}
+        return {'id': self.id, 'invoice_id': self.invoice_id, 'provider': self.provider, 'external_id': self.external_id, 'provider_payment_id': self.provider_payment_id, 'checkout_url': self.checkout_url, 'amount': float(self.amount or 0), 'status': self.status, 'failure_code': self.failure_code, 'failure_message': self.failure_message, 'last_webhook_at': self.last_webhook_at.isoformat() if self.last_webhook_at else None}
 
 
 class PaymentReconciliation(TenantScopedMixin, TimestampMixin, db.Model):
@@ -705,6 +709,7 @@ class PaymentReconciliation(TenantScopedMixin, TimestampMixin, db.Model):
     invoice_id = db.Column(db.Integer, db.ForeignKey('invoices.id', ondelete='CASCADE'), nullable=False, index=True)
     provider = db.Column(db.String(40), nullable=False, default='Manual')
     external_id = db.Column(db.String(180), nullable=False, unique=True, index=True)
+    provider_payment_id = db.Column(db.String(180), nullable=False, default='')
     amount = db.Column(db.Numeric(12, 2), nullable=False, default=0)
     refunded_amount = db.Column(db.Numeric(12, 2), nullable=False, default=0)
     status = db.Column(db.String(40), nullable=False, default='Paid')
@@ -714,7 +719,7 @@ class PaymentReconciliation(TenantScopedMixin, TimestampMixin, db.Model):
     invoice = db.relationship('Invoice')
 
     def to_dict(self):
-        return {'id': self.id, 'invoice_id': self.invoice_id, 'invoice_number': self.invoice.invoice_number if self.invoice else None, 'customer': self.invoice.customer_name if self.invoice else None, 'provider': self.provider, 'external_id': self.external_id, 'amount': float(self.amount or 0), 'refunded_amount': float(self.refunded_amount or 0), 'refundable_amount': float(max((self.amount or 0) - (self.refunded_amount or 0), 0)), 'status': self.status, 'refund_status': self.refund_status, 'provider_refund_id': self.provider_refund_id, 'dispute_reason': self.dispute_reason, 'created_at': self.created_at.isoformat()}
+        return {'id': self.id, 'invoice_id': self.invoice_id, 'invoice_number': self.invoice.invoice_number if self.invoice else None, 'customer': self.invoice.customer_name if self.invoice else None, 'provider': self.provider, 'external_id': self.external_id, 'provider_payment_id': self.provider_payment_id, 'amount': float(self.amount or 0), 'refunded_amount': float(self.refunded_amount or 0), 'refundable_amount': float(max((self.amount or 0) - (self.refunded_amount or 0), 0)), 'status': self.status, 'refund_status': self.refund_status, 'provider_refund_id': self.provider_refund_id, 'dispute_reason': self.dispute_reason, 'created_at': self.created_at.isoformat()}
 
 
 class EInvoice(TenantScopedMixin, TimestampMixin, db.Model):
@@ -759,6 +764,36 @@ class PaymentOperation(TenantScopedMixin, TimestampMixin, db.Model):
     reconciliation = db.relationship('PaymentReconciliation')
 
     def to_dict(self): return {'id': self.id, 'operation_key': self.operation_key, 'operation_type': self.operation_type, 'invoice_id': self.invoice_id, 'reconciliation_id': self.reconciliation_id, 'provider': self.provider, 'external_id': self.external_id, 'amount': float(self.amount or 0), 'status': self.status, 'message': self.message, 'created_at': self.created_at.isoformat()}
+
+
+class PaymentWebhookEvent(TenantScopedMixin, TimestampMixin, db.Model):
+    __tablename__ = 'payment_webhook_events'
+    __table_args__ = (
+        db.UniqueConstraint('provider', 'event_id', name='uq_payment_webhook_provider_event'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider = db.Column(db.String(40), nullable=False)
+    event_id = db.Column(db.String(180), nullable=False)
+    event_type = db.Column(db.String(120), nullable=False, default='')
+    external_id = db.Column(db.String(180), nullable=False, default='')
+    payload_hash = db.Column(db.String(64), nullable=False, default='')
+    status = db.Column(db.String(30), nullable=False, default='processing')
+    error = db.Column(db.String(255), nullable=False, default='')
+    processed_at = db.Column(db.DateTime(timezone=True))
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'provider': self.provider,
+            'event_id': self.event_id,
+            'event_type': self.event_type,
+            'external_id': self.external_id,
+            'status': self.status,
+            'error': self.error,
+            'processed_at': self.processed_at.isoformat() if self.processed_at else None,
+            'created_at': self.created_at.isoformat(),
+        }
 
 
 class BackgroundJob(TenantScopedMixin, TimestampMixin, db.Model):

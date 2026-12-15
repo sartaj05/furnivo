@@ -30,6 +30,7 @@ def reconcile_payment():
     if not invoice: return jsonify({'message': 'Choose a valid invoice.'}), 400
     external_id = str(payload.get('external_id', '')).strip()
     if not external_id: return jsonify({'message': 'Gateway transaction id is required.'}), 400
+    provider_payment_id = str(payload.get('provider_payment_id', '')).strip()
     if db.session.scalar(db.select(PaymentReconciliation).where(PaymentReconciliation.external_id == external_id)): return jsonify({'message': 'This transaction has already been reconciled.'}), 409
     status = str(payload.get('status', 'Paid')).strip()
     if status not in {'Paid', 'Failed', 'Disputed'}: return jsonify({'message': 'Invalid payment status.'}), 400
@@ -37,7 +38,7 @@ def reconcile_payment():
     except (InvalidOperation, ValueError): return jsonify({'message': 'Payment amount must be valid.'}), 400
     if amount <= 0: return jsonify({'message': 'Payment amount must be greater than zero.'}), 400
     if status == 'Paid' and amount > invoice.balance: return jsonify({'message': 'Payment exceeds the invoice balance.'}), 400
-    item = PaymentReconciliation(invoice_id=invoice.id, provider=str(payload.get('provider', 'Manual')).strip() or 'Manual', external_id=external_id, amount=amount, status=status, dispute_reason=str(payload.get('dispute_reason', '')).strip())
+    item = PaymentReconciliation(invoice_id=invoice.id, provider=str(payload.get('provider', 'Manual')).strip() or 'Manual', external_id=external_id, provider_payment_id=provider_payment_id, amount=amount, status=status, dispute_reason=str(payload.get('dispute_reason', '')).strip())
     db.session.add(item)
     if status == 'Paid':
         invoice.amount_paid += amount; invoice.refresh_status(); db.session.add(Payment(invoice_id=invoice.id, amount=amount, method=item.provider, reference=external_id))

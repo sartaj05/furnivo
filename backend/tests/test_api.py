@@ -7,7 +7,8 @@ import time
 from datetime import date
 
 from backend.extensions import db
-from backend.models import Customer, MfaSetting, Order, Quote, QuoteClientAccess, User
+from backend.models import Customer, MfaSetting, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, User
+from backend.services.payments import normalize_webhook
 from backend.routes.auth import _failed_logins
 
 
@@ -81,6 +82,57 @@ def test_payment_provider_status_and_signed_webhook(monkeypatch, client, admin_h
     stale_signature = hmac.new(b'razorpay-test-secret', payload, hashlib.sha256).hexdigest()
     invalid = client.post('/api/payments/webhook/stripe', data=payload, content_type='application/json', headers={'Stripe-Signature': f't={int(time.time()) - 600},v1={stale_signature}'})
     assert invalid.status_code == 401
+
+
+def test_payment_webhook_is_idempotent_and_failed_payment_can_recover(monkeypatch, client, admin_headers):
+    invoices = client.get('/api/invoices', headers=admin_headers).json['items']
+    invoice = next(item for item in invoices if item['balance'] > 0)
+    checkout = client.post(f"/api/payments/invoices/{invoice['id']}/checkout", headers={**admin_headers, 'Idempotency-Key': 'feature-3-checkout'}, json={})
+    assert checkout.status_code == 200
+    external_id = checkout.json['item']['external_id']
+
+    failed = client.post('/api/payments/webhook/demo', json={'id': 'evt-feature-3-failed', 'external_id': external_id, 'status': 'failed', 'failure_code': 'card_declined', 'failure_message': 'Card was declined.'})
+    assert failed.status_code == 200
+    failed_reconciliation = client.get('/api/payment-reconciliation', headers=admin_headers)
+    failed_item = next(item for item in failed_reconciliation.json['items'] if item['external_id'] == external_id)
+    assert failed_item['status'] == 'Failed'
+    blocked_refund = client.post(f"/api/payments/reconciliation/{failed_item['id']}/refund", headers=admin_headers, json={'amount': 1})
+    assert blocked_refund.status_code == 400
+
+    paid_payload = {'id': 'evt-feature-3-paid', 'external_id': external_id, 'status': 'paid', 'amount': invoice['balance']}
+    paid = client.post('/api/payments/webhook/demo', json=paid_payload)
+    assert paid.status_code == 200
+    duplicate = client.post('/api/payments/webhook/demo', json=paid_payload)
+    assert duplicate.status_code == 200
+    assert duplicate.json['idempotent'] is True
+    reconciliation = client.get('/api/payment-reconciliation', headers=admin_headers)
+    paid_item = next(item for item in reconciliation.json['items'] if item['external_id'] == external_id)
+    assert paid_item['status'] == 'Paid'
+    with client.application.app_context():
+        intent = db.session.scalar(db.select(PaymentIntent).where(PaymentIntent.external_id == external_id))
+        assert intent.status == 'paid'
+        assert db.session.scalar(db.select(PaymentReconciliation).where(PaymentReconciliation.external_id == external_id))
+
+
+def test_stripe_checkout_webhook_payload_is_normalized(monkeypatch, client, admin_headers):
+    invoices = client.get('/api/invoices', headers=admin_headers).json['items']
+    invoice = next(item for item in invoices if item['balance'] > 0)
+    checkout = client.post(f"/api/payments/invoices/{invoice['id']}/checkout", headers={**admin_headers, 'Idempotency-Key': 'feature-3-stripe-checkout'}, json={})
+    external_id = checkout.json['item']['external_id']
+    with client.application.app_context():
+        intent = db.session.scalar(db.select(PaymentIntent).where(PaymentIntent.external_id == external_id))
+        intent.provider = 'stripe'
+        db.session.commit()
+
+    payload = {'id': 'evt_feature_3_stripe', 'type': 'checkout.session.completed', 'data': {'object': {'id': external_id, 'payment_status': 'paid', 'amount_total': 1000, 'metadata': {'invoice_id': str(invoice['id'])}}}}
+    assert normalize_webhook('stripe', payload)['status'] == 'paid'
+    raw = json.dumps(payload, separators=(',', ':')).encode()
+    timestamp = int(time.time())
+    monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', 'stripe-test-secret')
+    signature = hmac.new(b'stripe-test-secret', f'{timestamp}.'.encode() + raw, hashlib.sha256).hexdigest()
+    response = client.post('/api/payments/webhook/stripe', data=raw, content_type='application/json', headers={'Stripe-Signature': f't={timestamp},v1={signature}'})
+    assert response.status_code == 200
+    assert response.json['item']['amount_paid'] == 50010.0
 
 
 def test_public_contact_inquiry_creates_new_lead(client):

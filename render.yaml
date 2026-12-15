@@ -38,6 +38,30 @@ services:
         value: "true"
       - key: REQUIRE_MFA_FOR_ADMIN
         value: "true"
+      - key: PAYMENT_PROVIDER
+        sync: false
+      - key: PAYMENT_CURRENCY
+        value: INR
+      - key: PAYMENT_LIVE_REFUNDS
+        value: "false"
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMENT_WEBHOOK_TOLERANCE_SECONDS
+        value: "300"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMENT_SUCCESS_URL
+        sync: false
+      - key: PAYMENT_CANCEL_URL
+        sync: false
       - key: RATE_LIMIT_PER_MINUTE
         value: "120"
       - key: DEFAULT_DEPOSIT_PERCENT

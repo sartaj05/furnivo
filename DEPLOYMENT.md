@@ -57,6 +57,22 @@ WHATSAPP_WEBHOOK_URL=https://your-whatsapp-gateway.example/send
 
 Every delivery is stored with its status, attempt count, error, and next retry time. The notification panel exposes a retry action. The admin API also exposes `POST /api/notifications/deliveries/retry-pending` for a scheduled operator job.
 
+### Live payments
+
+Choose one provider for production and keep all credentials on the API service only. Stripe uses Checkout Sessions and signed `Stripe-Signature` webhooks; Razorpay uses Payment Links and signed `X-Razorpay-Signature` webhooks. Webhook events are stored with a unique provider event id so provider retries cannot double-credit an invoice.
+
+```env
+PAYMENT_PROVIDER=stripe
+PAYMENT_CURRENCY=INR
+STRIPE_SECRET_KEY=provider-secret
+STRIPE_WEBHOOK_SECRET=whsec_...
+PAYMENT_LIVE_REFUNDS=true
+PAYMENT_SUCCESS_URL=https://YOUR-FRONTEND-URL/#/app/invoices
+PAYMENT_CANCEL_URL=https://YOUR-FRONTEND-URL/#/app/invoices
+```
+
+Configure the provider webhook endpoint as `/api/payments/webhook/stripe` or `/api/payments/webhook/razorpay`. Test a successful payment, failed payment, duplicate webhook delivery, partial refund, full refund, and dispute before enabling `PAYMENT_LIVE_REFUNDS=true`.
+
 ## Render deployment
 
 1. Push this repository to GitHub.
@@ -81,6 +97,10 @@ REQUIRE_EMAIL_VERIFICATION = true
 REQUIRE_MFA_FOR_ADMIN      = true
 AUTH_EMAIL_URL        = HTTP email provider endpoint
 AUTH_EMAIL_TOKEN      = HTTP email provider secret
+PAYMENT_PROVIDER      = stripe or razorpay
+STRIPE_SECRET_KEY     = provider secret, if using Stripe
+STRIPE_WEBHOOK_SECRET = provider webhook secret, if using Stripe
+PAYMENT_LIVE_REFUNDS  = true after refund testing
 ```
 
 Render uses `/api/health` as the health check path. The endpoint performs a database query and reports the configured storage provider.
