@@ -15,3 +15,19 @@ jobs:
         run: |
           test -n "$FURNIVO_HEALTH_URL"
           curl --fail --silent --show-error --max-time 20 "$FURNIVO_HEALTH_URL"
+
+      - name: Alert uptime failure
+        if: failure()
+        env:
+          FURNIVO_ALERT_WEBHOOK: ${{ secrets.FURNIVO_ALERT_WEBHOOK }}
+          FURNIVO_HEALTH_URL: ${{ secrets.FURNIVO_HEALTH_URL }}
+        run: |
+          if [ -z "$FURNIVO_ALERT_WEBHOOK" ]; then
+            echo "FURNIVO_ALERT_WEBHOOK is not configured; review the failed health-check run."
+            exit 0
+          fi
+          payload=$(jq -n --arg text "Furnivo uptime alert: health check failed for ${FURNIVO_HEALTH_URL}" '{text: $text}')
+          curl --fail --silent --show-error --max-time 20 \
+            -X POST "$FURNIVO_ALERT_WEBHOOK" \
+            -H "Content-Type: application/json" \
+            --data "$payload"

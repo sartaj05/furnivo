@@ -64,6 +64,12 @@ services:
         value: "300"
       - key: WORKER_RETRY_BASE_SECONDS
         value: "30"
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
+      - key: SENTRY_TRACES_SAMPLE_RATE
+        value: "0.05"
       - key: AUTO_SEED
         value: "false"
       - key: ENVIRONMENT
@@ -157,5 +163,11 @@ services:
         value: "300"
       - key: WORKER_RETRY_BASE_SECONDS
         value: "30"
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
+      - key: SENTRY_TRACES_SAMPLE_RATE
+        value: "0.05"
       - key: APP_VERSION
         value: furnivo-worker

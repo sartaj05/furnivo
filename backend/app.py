@@ -18,6 +18,7 @@ if __package__ in {None, ''}:
 from .config import Config
 from .extensions import db, jwt, migrate
 from .services.health import run_health_check
+from .services.observability import capture_exception, init_error_tracking
 from .tenancy import clear_current_tenant, register_tenant_guards
 
 
@@ -91,6 +92,8 @@ def create_app(config_object=Config):
     register_tenant_guards()
     app = Flask(__name__)
     app.config.from_object(config_object)
+    app.extensions['furnivo_error_tracking'] = init_error_tracking(app.config)
+    app.config['SENTRY_ENABLED'] = app.extensions['furnivo_error_tracking']['enabled']
 
     Path(app.config['UPLOAD_FOLDER']).mkdir(parents=True, exist_ok=True)
 
@@ -139,6 +142,7 @@ def create_app(config_object=Config):
             if request.path.startswith('/api/'):
                 return jsonify({'message': error.description, 'request_id': getattr(g, 'request_id', '')}), error.code
             return error
+        capture_exception(error)
         app.logger.exception('Unhandled application error', exc_info=error)
         if request.path.startswith('/api/'):
             return jsonify({'message': 'Unexpected server error.', 'request_id': getattr(g, 'request_id', '')}), 500

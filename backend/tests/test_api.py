@@ -19,6 +19,7 @@ def test_health(client):
     response = client.get('/api/health')
     assert response.status_code == 200
     assert response.json['ok'] is True
+    assert response.json['error_tracking'] == 'disabled'
 
 
 def test_tenant_plans_branding_and_checkout(client, admin_headers):

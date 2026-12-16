@@ -4,7 +4,12 @@ from ..extensions import db
 
 
 def run_health_check(config):
-    checks = {'database': 'ok', 'storage': 'cloudinary' if config.get('CLOUDINARY_URL') else 'local', 'backup_storage': 's3' if config.get('BACKUP_S3_BUCKET') else 'local'}
+    checks = {
+        'database': 'ok',
+        'storage': 'cloudinary' if config.get('CLOUDINARY_URL') else 'local',
+        'backup_storage': 's3' if config.get('BACKUP_S3_BUCKET') else 'local',
+        'error_tracking': 'sentry' if config.get('SENTRY_ENABLED', bool(config.get('SENTRY_DSN'))) else 'disabled',
+    }
     try:
         db.session.execute(text('SELECT 1'))
     except Exception:
@@ -19,4 +24,5 @@ def run_health_check(config):
         'storage_provider': checks['storage'],
         'backup_storage_provider': checks['backup_storage'],
         'payment_provider': os.getenv('PAYMENT_PROVIDER', 'demo'),
+        'error_tracking': checks['error_tracking'],
     }

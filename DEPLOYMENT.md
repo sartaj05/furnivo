@@ -80,6 +80,18 @@ Production background jobs now run in a separate worker process. The web service
 
 Configure `WORKER_MAX_ATTEMPTS`, `WORKER_LOCK_TIMEOUT_SECONDS`, and `WORKER_RETRY_BASE_SECONDS` for the worker and API services. Keep the worker count at one until the next concurrency-hardening update is deployed.
 
+### Error tracking and uptime alerts
+
+The API reports the active error-tracking provider from `/api/health` and captures handled API exceptions when Sentry is enabled. Configure the same Sentry DSN on the API and worker services:
+
+```env
+SENTRY_DSN=https://your-key@o0.ingest.sentry.io/your-project
+SENTRY_ENVIRONMENT=production
+SENTRY_TRACES_SAMPLE_RATE=0.05
+```
+
+The scheduled `.github/workflows/health-check.yml` workflow checks `/api/health` every five minutes. Configure `FURNIVO_HEALTH_URL` as a GitHub Actions secret and optionally set `FURNIVO_ALERT_WEBHOOK` for a Slack-compatible or other JSON webhook accepting a `text` field. Without the webhook, failed checks remain visible in GitHub Actions.
+
 ### Live payments
 
 Choose one provider for production and keep all credentials on the API service only. Stripe uses Checkout Sessions and signed `Stripe-Signature` webhooks; Razorpay uses Payment Links and signed `X-Razorpay-Signature` webhooks. Webhook events are stored with a unique provider event id so provider retries cannot double-credit an invoice.
@@ -183,6 +195,7 @@ The repository includes `.github/workflows/health-check.yml`. It calls the deplo
 
 ```text
 FURNIVO_HEALTH_URL=https://YOUR-API-NAME.onrender.com/api/health
+FURNIVO_ALERT_WEBHOOK=https://your-alert-provider.example/webhook
 ```
 
 3. Run the workflow once from the **Actions** tab to verify it.
@@ -217,6 +230,8 @@ Vercel Hobby is intended for personal, non-commercial projects. Use the plan app
 - [ ] Field proof upload returns a Cloudinary URL.
 - [ ] Supabase database tables exist after migration.
 - [ ] GitHub `FURNIVO_HEALTH_URL` secret is configured.
+- [ ] Sentry DSN is configured for the API and worker, and a test error is visible in Sentry.
+- [ ] Optional `FURNIVO_ALERT_WEBHOOK` is configured and a failed health-check alert has been tested.
 - [ ] Demo passwords and demo seed data are removed or changed before real client use.
 - [ ] A manual database export is tested before importing real customer data.
 
