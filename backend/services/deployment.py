@@ -13,6 +13,9 @@ def deployment_checks(config):
     payment_webhook_configured = bool(os.getenv('STRIPE_WEBHOOK_SECRET') if payment_provider == 'stripe' else os.getenv('RAZORPAY_WEBHOOK_SECRET') if payment_provider == 'razorpay' else os.getenv('PAYMENT_WEBHOOK_SECRET'))
     payment_refunds_configured = os.getenv('PAYMENT_LIVE_REFUNDS', 'false').lower() == 'true'
     subscription_billing_configured = bool(os.getenv('STRIPE_SECRET_KEY') and os.getenv('STRIPE_PRICE_GROWTH') and os.getenv('STRIPE_PRICE_SCALE'))
+    notification_email_configured = bool(os.getenv('NOTIFICATION_EMAIL_URL') or os.getenv('SMTP_HOST'))
+    notification_whatsapp_configured = bool(os.getenv('WHATSAPP_WEBHOOK_URL') or (os.getenv('TWILIO_ACCOUNT_SID') and os.getenv('TWILIO_AUTH_TOKEN') and os.getenv('TWILIO_WHATSAPP_FROM')))
+    notification_webhook_configured = bool(os.getenv('NOTIFICATION_WEBHOOK_SECRET'))
     checks = [
         {'name': 'Application secrets', 'ok': len(secret) >= 32 and len(jwt_secret) >= 32 and 'change-before-production' not in secret, 'detail': 'SECRET_KEY and JWT_SECRET_KEY must be long, private values.'},
         {'name': 'Seed policy', 'ok': not production_like or not config.get('AUTO_SEED', True), 'detail': 'AUTO_SEED should be false outside development.'},
@@ -22,6 +25,9 @@ def deployment_checks(config):
         {'name': 'Payment webhooks', 'ok': not production_like or payment_webhook_configured, 'detail': 'Configure the selected provider webhook secret before accepting live payments.'},
         {'name': 'Live refunds', 'ok': not production_like or payment_refunds_configured, 'detail': 'Enable PAYMENT_LIVE_REFUNDS after provider refund testing is complete.'},
         {'name': 'SaaS subscription billing', 'ok': not production_like or subscription_billing_configured, 'detail': 'Configure Stripe Billing credentials and recurring Growth/Scale price ids.'},
+        {'name': 'Notification email delivery', 'ok': not production_like or notification_email_configured, 'detail': 'Configure NOTIFICATION_EMAIL_URL or SMTP_HOST for transactional email delivery.'},
+        {'name': 'Notification WhatsApp delivery', 'ok': not production_like or notification_whatsapp_configured, 'detail': 'Configure WHATSAPP_WEBHOOK_URL or the Twilio WhatsApp credentials for WhatsApp delivery.'},
+        {'name': 'Notification delivery callbacks', 'ok': not production_like or notification_webhook_configured, 'detail': 'Set NOTIFICATION_WEBHOOK_SECRET before accepting provider delivery callbacks.'},
         {'name': 'Playwright smoke target', 'ok': not e2e_required or bool(os.getenv('E2E_BASE_URL')), 'detail': 'Set E2E_BASE_URL so the deployment pipeline can run browser smoke tests against the deployed frontend.'},
     ]
     return {'environment': environment, 'ready': all(item['ok'] for item in checks), 'checks': checks, 'mode': 'api'}

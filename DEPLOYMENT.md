@@ -8,7 +8,7 @@ This guide is designed for a free preview, testing, or early client-demo deploym
 - API: Render Free Web Service using the included `render.yaml`.
 - Database: Supabase Free PostgreSQL.
 - Product images and field proof files: Cloudinary Free plan.
-- Notifications: Furnivo in-app notifications first; add an HTTP email provider later.
+- Notifications: durable in-app, email, WhatsApp, and scheduled delivery records with retry tracking.
 
 Do not use SQLite or `backend/uploads` as permanent hosted storage. Use Supabase PostgreSQL and Cloudinary before real deployment.
 
@@ -53,9 +53,11 @@ For Render Free, configure an HTTP email provider instead of direct SMTP:
 NOTIFICATION_EMAIL_URL=https://your-provider.example/send
 NOTIFICATION_EMAIL_TOKEN=provider-secret
 WHATSAPP_WEBHOOK_URL=https://your-whatsapp-gateway.example/send
+NOTIFICATION_MAX_ATTEMPTS=4
+NOTIFICATION_WEBHOOK_SECRET=callback-signing-secret
 ```
 
-Every delivery is stored with its status, attempt count, error, and next retry time. The notification panel exposes a retry action. The admin API also exposes `POST /api/notifications/deliveries/retry-pending` for a scheduled operator job.
+Every delivery is stored with its status, provider message id, attempt count, error, and next retry time. The notification panel supports immediate broadcasts and future reminders. Use `POST /api/notifications/process-scheduled` from a scheduler to dispatch due reminders, and `POST /api/notifications/webhooks/<provider>` for signed provider delivery callbacks. The admin API also exposes `POST /api/notifications/deliveries/retry-pending` for retry processing. Feature 7 will move these processing calls into an external worker.
 
 ### Live payments
 

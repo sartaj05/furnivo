@@ -1,4 +1,6 @@
 from ..extensions import db
+import hashlib
+import hmac
 import json
 import os
 import smtplib
@@ -11,12 +13,78 @@ from sqlalchemy import or_
 from ..models import Notification, NotificationDelivery, QuoteClientAccess, User
 
 
+RETRY_BACKOFF_MINUTES = [5, 10, 20, 40]
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _max_delivery_attempts():
+    try:
+        return max(1, int(os.getenv('NOTIFICATION_MAX_ATTEMPTS', '4')))
+    except (TypeError, ValueError):
+        return 4
+
+
 def notification_provider_status():
     email = bool(os.getenv('NOTIFICATION_EMAIL_URL') or os.getenv('SMTP_HOST'))
     twilio = bool(os.getenv('TWILIO_ACCOUNT_SID') and os.getenv('TWILIO_AUTH_TOKEN'))
     whatsapp = bool(os.getenv('WHATSAPP_WEBHOOK_URL') or (twilio and os.getenv('TWILIO_WHATSAPP_FROM')))
     sms = bool(os.getenv('SMS_WEBHOOK_URL') or (twilio and os.getenv('TWILIO_FROM_NUMBER')))
-    return {'channels': {'in_app': {'configured': True, 'provider': 'Furnivo'}, 'email': {'configured': email, 'provider': 'HTTP provider or SMTP'}, 'whatsapp': {'configured': whatsapp, 'provider': 'Webhook or Twilio'}, 'sms': {'configured': sms, 'provider': 'Webhook or Twilio'}}, 'retry_policy': {'max_attempts': 4, 'backoff_minutes': [5, 10, 20, 40]}, 'mode': 'api'}
+    production = os.getenv('ENVIRONMENT', 'development').lower() in {'staging', 'production'}
+    webhook = bool(os.getenv('NOTIFICATION_WEBHOOK_SECRET'))
+    return {
+        'channels': {
+            'in_app': {'configured': True, 'provider': 'Furnivo'},
+            'email': {'configured': email, 'provider': 'HTTP provider or SMTP'},
+            'whatsapp': {'configured': whatsapp, 'provider': 'Webhook or Twilio'},
+            'sms': {'configured': sms, 'provider': 'Webhook or Twilio'},
+        },
+        'retry_policy': {'max_attempts': _max_delivery_attempts(), 'backoff_minutes': RETRY_BACKOFF_MINUTES},
+        'scheduling': {'supported': True, 'worker_endpoint': '/api/notifications/process-scheduled'},
+        'delivery_webhook': {'configured': webhook or not production, 'required_in_production': True},
+        'mode': 'api',
+    }
+
+
+def verify_notification_webhook_signature(raw_body, headers):
+    """Verify provider delivery callbacks before changing delivery state."""
+    secret = os.getenv('NOTIFICATION_WEBHOOK_SECRET', '')
+    supplied = headers.get('X-Notification-Webhook-Signature', '')
+    if not secret:
+        return os.getenv('ENVIRONMENT', 'development').lower() not in {'staging', 'production'}
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return bool(supplied) and hmac.compare_digest(supplied, expected)
+
+
+def normalize_delivery_webhook(payload):
+    payload = payload or {}
+    provider_message_id = str(
+        payload.get('MessageSid')
+        or payload.get('message_sid')
+        or payload.get('provider_message_id')
+        or payload.get('id')
+        or ''
+    )
+    raw_status = str(payload.get('MessageStatus') or payload.get('status') or payload.get('delivery_status') or '').lower()
+    status = {
+        'queued': 'queued',
+        'accepted': 'queued',
+        'sending': 'sending',
+        'sent': 'sent',
+        'delivered': 'delivered',
+        'read': 'delivered',
+        'failed': 'failed',
+        'undelivered': 'failed',
+        'canceled': 'failed',
+        'cancelled': 'failed',
+    }.get(raw_status, 'pending')
+    return {
+        'provider_message_id': provider_message_id,
+        'status': status,
+        'error': str(payload.get('ErrorMessage') or payload.get('error') or '')[:200],
+    }
 
 
 def _twilio_send(channel, recipient, message, delivery_id):
@@ -36,16 +104,19 @@ def _twilio_send(channel, recipient, message, delivery_id):
         except (TypeError, ValueError): return {}
 
 
-def create_notification(user_id, title, body, notification_type='info', related_type='', related_id=''):
+def create_notification(user_id, title, body, notification_type='info', related_type='', related_id='', channel='in_app', scheduled_for=None):
     if not user_id:
         return None
     item = Notification(
         user_id=user_id,
         type=notification_type,
+        channel=channel,
         title=title,
         body=body,
         related_type=related_type,
         related_id=str(related_id or ''),
+        delivery_status='scheduled' if scheduled_for else 'delivered',
+        scheduled_for=scheduled_for,
     )
     db.session.add(item)
     return item
@@ -61,11 +132,47 @@ def notify_quote_client(quote, title, body, notification_type='info'):
     return [create_notification(access.user_id, title, body, notification_type, 'quote', quote.id) for access in accesses]
 
 
+def schedule_notification(user_id, title, body, channel, recipient, scheduled_for, notification_type='reminder', related_type='', related_id=''):
+    if scheduled_for <= _now():
+        raise ValueError('scheduled_for must be in the future.')
+    if channel not in {'in_app', 'email', 'whatsapp', 'sms'}:
+        raise ValueError('Unsupported notification channel.')
+    item = create_notification(
+        user_id,
+        title,
+        body,
+        notification_type,
+        related_type,
+        related_id,
+        channel=channel,
+        scheduled_for=scheduled_for,
+    )
+    db.session.flush()
+    if channel != 'in_app':
+        db.session.add(NotificationDelivery(
+            notification_id=item.id,
+            channel=channel,
+            recipient=recipient,
+            status='scheduled',
+            next_attempt_at=scheduled_for,
+        ))
+    return item
+
+
 def deliver_notification(notification, channel, recipient, existing_delivery=None):
     delivery = existing_delivery or NotificationDelivery(notification_id=notification.id, channel=channel, recipient=recipient, status='queued')
     if existing_delivery is None:
         db.session.add(delivery)
     db.session.flush()
+    if delivery.status == 'sent' or delivery.status == 'delivered':
+        return delivery
+    if delivery.attempt_count >= _max_delivery_attempts():
+        delivery.status = 'failed'
+        delivery.error = delivery.error or 'Maximum delivery attempts reached.'
+        delivery.next_attempt_at = None
+        notification.delivery_status = delivery.status
+        db.session.commit()
+        return delivery
     delivery.attempt_count += 1
     delivery.status = 'sending'
     delivery.error = ''
@@ -124,8 +231,12 @@ def deliver_notification(notification, channel, recipient, existing_delivery=Non
     except Exception as exc:
         delivery.status = 'pending_configuration' if 'not configured' in str(exc) else 'pending'
         delivery.error = str(exc)
-        delivery.next_attempt_at = datetime.now(timezone.utc) + timedelta(minutes=min(60, 5 * (2 ** min(delivery.attempt_count - 1, 3))))
-    delivery.attempted_at = datetime.now(timezone.utc)
+        if delivery.attempt_count >= _max_delivery_attempts():
+            delivery.status = 'failed'
+            delivery.next_attempt_at = None
+        else:
+            delivery.next_attempt_at = _now() + timedelta(minutes=RETRY_BACKOFF_MINUTES[min(delivery.attempt_count - 1, len(RETRY_BACKOFF_MINUTES) - 1)])
+    delivery.attempted_at = _now()
     notification.delivery_status = delivery.status
     db.session.commit()
     return delivery
@@ -133,5 +244,38 @@ def deliver_notification(notification, channel, recipient, existing_delivery=Non
 
 def retry_pending_deliveries(limit=25):
     now = datetime.now(timezone.utc)
-    items = db.session.scalars(db.select(NotificationDelivery).where(NotificationDelivery.status.in_(['pending', 'pending_configuration']), or_(NotificationDelivery.next_attempt_at.is_(None), NotificationDelivery.next_attempt_at <= now)).order_by(NotificationDelivery.id).limit(limit)).all()
+    items = db.session.scalars(db.select(NotificationDelivery).where(NotificationDelivery.status.in_(['pending', 'pending_configuration']), NotificationDelivery.attempt_count < _max_delivery_attempts(), or_(NotificationDelivery.next_attempt_at.is_(None), NotificationDelivery.next_attempt_at <= now)).order_by(NotificationDelivery.id).limit(limit)).all()
     return [deliver_notification(item.notification, item.channel, item.recipient, existing_delivery=item) for item in items]
+
+
+def dispatch_scheduled_notifications(limit=25):
+    now = _now()
+    items = db.session.scalars(
+        db.select(Notification)
+        .where(
+            Notification.scheduled_for.is_not(None),
+            Notification.scheduled_for <= now,
+            Notification.delivery_status == 'scheduled',
+        )
+        .order_by(Notification.scheduled_for, Notification.id)
+        .limit(limit)
+    ).all()
+    results = []
+    for item in items:
+        if item.channel == 'in_app':
+            item.delivery_status = 'delivered'
+            db.session.commit()
+            results.append(item)
+            continue
+        delivery = db.session.scalar(
+            db.select(NotificationDelivery)
+            .where(NotificationDelivery.notification_id == item.id, NotificationDelivery.status == 'scheduled')
+            .order_by(NotificationDelivery.id)
+        )
+        if not delivery:
+            item.delivery_status = 'failed'
+            db.session.commit()
+            results.append(item)
+            continue
+        results.append(deliver_notification(item, delivery.channel, delivery.recipient, existing_delivery=delivery))
+    return results

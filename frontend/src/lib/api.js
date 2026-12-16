@@ -796,6 +796,20 @@ export async function retryNotificationDelivery(deliveryId) {
   catch (error) { if (error.status) throw error; await delay(); return { item: { id: deliveryId, status: 'demo-queued', error: 'Connect the notification provider to retry delivery.' }, mode: 'demo' } }
 }
 
+export async function scheduleNotification(payload) {
+  try { return await backendRequest('/notifications/schedule', { method: 'POST', body: JSON.stringify(payload) }) }
+  catch (error) {
+    if (error.status) throw error
+    await delay()
+    return { items: [], count: 0, mode: 'demo', message: 'Scheduled notifications are available when the backend worker is connected.' }
+  }
+}
+
+export async function processScheduledNotifications() {
+  try { return await backendRequest('/notifications/process-scheduled', { method: 'POST' }) }
+  catch (error) { if (error.status) throw error; await delay(); return { items: [], count: 0, mode: 'demo' } }
+}
+
 export async function getInvoices() {
   try { return await backendRequest('/invoices') }
   catch (error) { if (error.status) throw error; await delay(); const db = getLocalDb(); return { items: filterDemoAssigned(db.invoices, db), mode: 'demo' } }

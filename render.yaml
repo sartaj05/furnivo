@@ -30,6 +30,10 @@ services:
         sync: false
       - key: WHATSAPP_WEBHOOK_URL
         sync: false
+      - key: NOTIFICATION_MAX_ATTEMPTS
+        value: "4"
+      - key: NOTIFICATION_WEBHOOK_SECRET
+        sync: false
       - key: AUTO_SEED
         value: "false"
       - key: ENVIRONMENT

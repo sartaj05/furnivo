@@ -1,10 +1,11 @@
 from collections import defaultdict
 from decimal import Decimal
+from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
 from ..extensions import db
 from ..models import BomItem, InventoryItem, Notification, Product, ProductionJob, User
 from ..services.audit import record_audit
-from ..services.notifications import create_notification, deliver_notification
+from ..services.notifications import create_notification, deliver_notification, schedule_notification
 from ..utils import current_user, roles_required
 
 business_bp = Blueprint('business', __name__)
@@ -140,12 +141,55 @@ def automation_send():
     variables = payload.get('variables') if isinstance(payload.get('variables'), dict) else {}
     body = template['body']
     for key, value in variables.items(): body = body.replace('{{' + key + '}}', str(value))
-    notification = create_notification(user.id, template['title'], body, 'automation', payload.get('related_type', ''), payload.get('related_id', ''))
-    db.session.commit()
     channel = str(payload.get('channel', 'in_app')).lower()
+    notification = create_notification(user.id, template['title'], body, 'automation', payload.get('related_type', ''), payload.get('related_id', ''), channel=channel)
+    db.session.commit()
     delivery = None
     if channel in {'email', 'whatsapp', 'sms'}:
         delivery = deliver_notification(notification, channel, str(payload.get('recipient') or user.email))
     record_audit(current_user().id, 'Automation notification sent', 'notification', notification.id, template['event'])
     db.session.commit()
     return jsonify({'item': notification.to_dict(), 'delivery': delivery.to_dict() if delivery else None, 'mode': 'api'})
+
+
+@business_bp.post('/automation/schedule')
+@roles_required(*INTERNAL_ROLES)
+def automation_schedule():
+    payload = request.get_json(silent=True) or {}
+    template = next((item for item in AUTOMATION_TEMPLATES if item['event'] == payload.get('event')), None)
+    rule = next((item for item in AUTOMATION_RULES if item['event'] == payload.get('event')), None)
+    user = db.session.get(User, int(payload.get('user_id'))) if payload.get('user_id') else None
+    if not template or not user:
+        return jsonify({'message': 'Automation event and recipient user are required.'}), 400
+    if not rule['enabled']:
+        return jsonify({'message': 'This automation rule is disabled.'}), 409
+    try:
+        scheduled_for = datetime.fromisoformat(str(payload.get('scheduled_for')).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return jsonify({'message': 'scheduled_for must be a valid ISO-8601 timestamp.'}), 400
+    if scheduled_for.tzinfo is None:
+        scheduled_for = scheduled_for.replace(tzinfo=timezone.utc)
+    else:
+        scheduled_for = scheduled_for.astimezone(timezone.utc)
+    variables = payload.get('variables') if isinstance(payload.get('variables'), dict) else {}
+    body = template['body']
+    for key, value in variables.items():
+        body = body.replace('{{' + key + '}}', str(value))
+    try:
+        notification = schedule_notification(
+            user.id,
+            template['title'],
+            body,
+            str(payload.get('channel', 'in_app')).lower(),
+            str(payload.get('recipient') or user.email),
+            scheduled_for,
+            notification_type='automation',
+            related_type=str(payload.get('related_type', '')).strip(),
+            related_id=str(payload.get('related_id', '')).strip(),
+        )
+    except ValueError as exc:
+        return jsonify({'message': str(exc)}), 400
+    db.session.commit()
+    record_audit(current_user().id, 'Automation notification scheduled', 'notification', notification.id, template['event'])
+    db.session.commit()
+    return jsonify({'item': notification.to_dict(), 'mode': 'api'}), 201

@@ -1,8 +1,11 @@
+from datetime import datetime, timezone
+
 from flask import Blueprint, jsonify, request
 from ..extensions import db
 from ..models import Notification, NotificationDelivery, User
-from ..services.notifications import deliver_notification, notification_provider_status, retry_pending_deliveries
+from ..services.notifications import dispatch_scheduled_notifications, deliver_notification, normalize_delivery_webhook, notification_provider_status, retry_pending_deliveries, schedule_notification, verify_notification_webhook_signature
 from ..services.audit import record_audit
+from ..tenancy import set_current_tenant
 from ..utils import current_user, roles_required
 
 notifications_bp = Blueprint('notifications', __name__)
@@ -70,6 +73,83 @@ def retry_delivery(delivery_id):
 def retry_pending():
     items = retry_pending_deliveries()
     return jsonify({'items': [item.to_dict() for item in items], 'count': len(items), 'mode': 'api'})
+
+
+def _parse_scheduled_for(value):
+    try:
+        parsed = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        raise ValueError('scheduled_for must be a valid ISO-8601 timestamp.')
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+@notifications_bp.post('/schedule')
+@roles_required('admin', 'sales')
+def schedule():
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get('title', '')).strip()
+    body = str(payload.get('body', '')).strip()
+    channel = str(payload.get('channel', 'in_app')).strip().lower()
+    if not title or not body:
+        return jsonify({'message': 'Title and body are required.'}), 400
+    if channel not in {'in_app', 'email', 'whatsapp', 'sms'}:
+        return jsonify({'message': 'Channel must be in_app, email, WhatsApp or SMS.'}), 400
+    try:
+        scheduled_for = _parse_scheduled_for(payload.get('scheduled_for'))
+        users = db.session.scalars(
+            db.select(User).where(
+                User.role.in_(payload.get('roles') if isinstance(payload.get('roles'), list) and payload.get('roles') else ['admin', 'sales', 'designer']),
+                User.is_active.is_(True),
+            )
+        ).all()
+        items = [schedule_notification(
+            user.id,
+            title,
+            body,
+            channel,
+            str(payload.get('recipient') or user.email),
+            scheduled_for,
+            related_type=str(payload.get('related_type', '')).strip(),
+            related_id=str(payload.get('related_id', '')).strip(),
+        ) for user in users]
+    except ValueError as exc:
+        return jsonify({'message': str(exc)}), 400
+    db.session.commit()
+    record_audit(current_user().id, 'Notification scheduled', 'notification', '', f'{len(items)} recipient(s) via {channel}')
+    db.session.commit()
+    return jsonify({'items': [item.to_dict() for item in items], 'count': len(items), 'mode': 'api'}), 201
+
+
+@notifications_bp.post('/process-scheduled')
+@roles_required('admin')
+def process_scheduled():
+    items = dispatch_scheduled_notifications()
+    return jsonify({'items': [item.to_dict() if hasattr(item, 'to_dict') else item for item in items], 'count': len(items), 'mode': 'api'})
+
+
+@notifications_bp.post('/webhooks/<provider>')
+def delivery_webhook(provider):
+    raw_body = request.get_data(cache=True)
+    if not verify_notification_webhook_signature(raw_body, request.headers):
+        return jsonify({'message': 'Invalid notification webhook signature.'}), 401
+    payload = request.get_json(silent=True) or request.form.to_dict()
+    event = normalize_delivery_webhook(payload)
+    if not event['provider_message_id']:
+        return jsonify({'message': 'Provider message id is required.'}), 400
+    delivery = db.session.scalar(db.select(NotificationDelivery).where(NotificationDelivery.provider_message_id == event['provider_message_id']))
+    if not delivery:
+        return jsonify({'message': 'Notification delivery not found.'}), 404
+    set_current_tenant(delivery.tenant_id)
+    if delivery.status != 'delivered' or event['status'] == 'delivered':
+        delivery.status = event['status']
+        if event['error']:
+            delivery.error = event['error']
+        elif event['status'] in {'sent', 'delivered'}:
+            delivery.error = ''
+        delivery.attempted_at = datetime.now(timezone.utc)
+        delivery.notification.delivery_status = delivery.status
+        db.session.commit()
+    return jsonify({'item': delivery.to_dict(), 'provider': provider, 'mode': 'api'})
 
 
 @notifications_bp.post('/broadcast')

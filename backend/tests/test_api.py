@@ -4,10 +4,10 @@ import io
 import json
 import re
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from backend.extensions import db
-from backend.models import Customer, MfaSetting, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
+from backend.models import Customer, MfaSetting, Notification, NotificationDelivery, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
 from backend.services.payments import normalize_webhook
 from backend.routes.auth import _failed_logins
 
@@ -557,6 +557,41 @@ def test_notification_delivery_is_retryable(client, admin_headers):
     retry = client.post(f"/api/notifications/deliveries/{delivery.json['item']['id']}/retry", headers=admin_headers)
     assert retry.status_code == 200
     assert retry.json['item']['attempt_count'] == 2
+
+
+def test_notification_scheduling_dispatch_and_provider_callback(monkeypatch, app, client, admin_headers):
+    future = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    scheduled = client.post('/api/notifications/schedule', headers=admin_headers, json={
+        'title': 'Delivery reminder',
+        'body': 'Your order is ready for delivery.',
+        'channel': 'email',
+        'scheduled_for': future,
+        'roles': ['admin'],
+    })
+    assert scheduled.status_code == 201
+    assert scheduled.json['count'] == 1
+    notification_id = scheduled.json['items'][0]['id']
+    assert scheduled.json['items'][0]['delivery_status'] == 'scheduled'
+
+    with app.app_context():
+        notification = db.session.get(Notification, notification_id)
+        notification.scheduled_for = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit()
+    processed = client.post('/api/notifications/process-scheduled', headers=admin_headers)
+    assert processed.status_code == 200
+    assert processed.json['count'] == 1
+    assert processed.json['items'][0]['status'] == 'pending_configuration'
+
+    monkeypatch.setenv('NOTIFICATION_WEBHOOK_SECRET', 'notification-webhook-test')
+    with app.app_context():
+        delivery = NotificationDelivery(notification_id=notification_id, channel='whatsapp', recipient='+919999999999', status='sent', provider_message_id='SM-feature-5')
+        db.session.add(delivery)
+        db.session.commit()
+    payload = json.dumps({'MessageSid': 'SM-feature-5', 'MessageStatus': 'delivered'}).encode()
+    signature = hmac.new(b'notification-webhook-test', payload, hashlib.sha256).hexdigest()
+    callback = client.post('/api/notifications/webhooks/twilio', data=payload, content_type='application/json', headers={'X-Notification-Webhook-Signature': signature})
+    assert callback.status_code == 200
+    assert callback.json['item']['status'] == 'delivered'
 
 
 def test_furniture_visual_configuration_can_be_saved_and_quoted(client, admin_headers):
