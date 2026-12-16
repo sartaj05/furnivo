@@ -1,5 +1,5 @@
 import { API_URL } from '../config'
-import type { AuthResponse, MobileUser } from '../types/auth'
+import type { AuthResponse, MobileUser, TenantListResponse } from '../types/auth'
 import { clearSession, readSession } from '../auth/session'
 
 export class ApiError extends Error {
@@ -64,6 +64,16 @@ export function verifyMfa(challengeId: number, code: string): Promise<AuthRespon
 
 export function getCurrentUser(): Promise<{ user: MobileUser; mode?: string }> {
   return apiRequest<{ user: MobileUser; mode?: string }>('/auth/me')
+}
+
+export function listTenants(): Promise<TenantListResponse> {
+  return apiRequest<TenantListResponse>('/tenants')
+}
+
+export function switchTenant(tenantId: number): Promise<{ active_tenant_id: number; mode?: string }> {
+  return apiRequest<{ active_tenant_id: number; mode?: string }>(`/tenants/${tenantId}/switch`, {
+    method: 'POST',
+  })
 }
 
 export async function logout(): Promise<void> {

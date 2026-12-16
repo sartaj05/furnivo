@@ -18,7 +18,9 @@ Set `EXPO_PUBLIC_API_URL` in `.env` to the reachable backend URL. For a physical
 - Expo React Native with TypeScript
 - Shared API request client for the existing `/api` routes
 - Secure session storage using `expo-secure-store`
-- Login, MFA verification, current-user, and logout API adapters
-- Starter screen confirming the configured API endpoint
+- Login and MFA verification UI connected to the existing auth endpoints
+- Secure session restoration and logout
+- Tenant list loading and workspace switching
+- Role-based navigation for admin, sales, designer, workshop, installer, accountant, and client users
 
-Mobile login UI, MFA flow, role navigation, tenant switching, offline sync, and push notifications will be added in later mobile features.
+Offline sync, camera/GPS workflows, push notifications, customer features, and field/workshop screens will be added in later mobile features.

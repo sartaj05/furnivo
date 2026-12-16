@@ -3,7 +3,31 @@ export type MobileUser = {
   name: string
   email: string
   role?: string
+  active_tenant_id?: number | null
   [key: string]: unknown
+}
+
+export type MobileTenant = {
+  id: number
+  name: string
+  slug: string
+  plan?: string
+  status?: string
+  branding?: Record<string, unknown>
+  is_active?: boolean
+}
+
+export type TenantMembership = {
+  tenant: MobileTenant
+  role: string
+  status: string
+  subscription?: Record<string, unknown> | null
+}
+
+export type TenantListResponse = {
+  memberships: TenantMembership[]
+  active_tenant_id?: number | null
+  mode?: string
 }
 
 export type AuthResponse = {
