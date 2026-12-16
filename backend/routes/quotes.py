@@ -8,6 +8,7 @@ from ..utils import assigned_order_ids, can_access_order, current_user, roles_re
 from ..services.notifications import create_notification, notify_quote_client
 from ..services.audit import record_audit
 from ..services.conversion import ensure_contract_for_approved_quote
+from ..services.subscriptions import check_subscription_limit
 
 quotes_bp = Blueprint('quotes', __name__)
 
@@ -104,6 +105,9 @@ def get_quote(quote_id):
 @roles_required('admin', 'sales', 'designer')
 def create_quote():
     payload = request.get_json(silent=True) or {}
+    allowed, limit = check_subscription_limit(current_user().active_tenant, 'quotes_per_month')
+    if not allowed:
+        return jsonify(limit), limit.get('status', 402)
     customer_id = payload.get('customer_id') or None
     customer_record = db.session.get(Customer, int(customer_id)) if customer_id else None
     customer = str(payload.get('customer') or (customer_record.company if customer_record else '')).strip()

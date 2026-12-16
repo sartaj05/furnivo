@@ -1810,6 +1810,26 @@ export async function updateTenantSubscription(id, payload) {
   catch (error) { if (error.status) throw error; return { subscription: { plan: payload.plan, status: payload.status, seats: 5 }, mode: 'demo' } }
 }
 
+export async function getTenantSubscription(id) {
+  try { return await backendRequest(`/tenants/${id}/subscription`) }
+  catch (error) { if (error.status) throw error; const tenant = (getLocalDb().tenants || []).find((item) => Number(item.id) === Number(id)); return { subscription: { plan: tenant?.plan || 'Starter', status: 'trialing', seats: 5, trial_days_remaining: 14, limits: { users: 5, quotes_per_month: 50, storage_mb: 500 }, usage: { users: 1, quotes_per_month: 0, storage_mb: 0 }, cancel_at_period_end: false }, mode: 'demo' } }
+}
+
+export async function checkoutTenantSubscription(id, plan, idempotencyKey = `subscription-${id}-${plan}-${Date.now()}`) {
+  try { return await backendRequest(`/tenants/${id}/subscription/checkout`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ plan }) }) }
+  catch (error) { if (error.status) throw error; return { plan, provider: 'demo', status: 'demo_checkout', checkout_url: `/#/app/tenant-workspaces?plan=${encodeURIComponent(plan)}`, mode: 'demo' } }
+}
+
+export async function cancelTenantSubscription(id) {
+  try { return await backendRequest(`/tenants/${id}/subscription/cancel`, { method: 'POST' }) }
+  catch (error) { if (error.status) throw error; return { subscription: { cancel_at_period_end: true }, mode: 'demo' } }
+}
+
+export async function resumeTenantSubscription(id) {
+  try { return await backendRequest(`/tenants/${id}/subscription/resume`, { method: 'POST' }) }
+  catch (error) { if (error.status) throw error; return { subscription: { cancel_at_period_end: false }, mode: 'demo' } }
+}
+
 export async function updateTenantBranding(id, payload) {
   try { return await backendRequest(`/tenants/${id}/branding`, { method: 'PATCH', body: JSON.stringify(payload) }) }
   catch (error) { if (error.status) throw error; const db = getLocalDb(); db.tenants = (db.tenants || []).map((tenant) => Number(tenant.id) === Number(id) ? { ...tenant, branding: payload } : tenant); saveLocalDb(db); return { tenant: db.tenants.find((tenant) => Number(tenant.id) === Number(id)), mode: 'demo' } }

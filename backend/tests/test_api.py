@@ -7,7 +7,7 @@ import time
 from datetime import date
 
 from backend.extensions import db
-from backend.models import Customer, MfaSetting, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, User
+from backend.models import Customer, MfaSetting, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
 from backend.services.payments import normalize_webhook
 from backend.routes.auth import _failed_logins
 
@@ -30,6 +30,59 @@ def test_tenant_plans_branding_and_checkout(client, admin_headers):
     checkout = client.post(f'/api/tenants/{tenant_id}/subscription/checkout', headers=admin_headers, json={'plan': 'Growth'})
     assert checkout.status_code == 200
     assert checkout.json['plan'] == 'Growth'
+
+
+def test_subscription_trial_seat_limit_cancellation_and_expired_access(client, admin_headers):
+    tenants = client.get('/api/tenants', headers=admin_headers)
+    tenant_id = tenants.json['active_tenant_id']
+    subscription = client.get(f'/api/tenants/{tenant_id}/subscription', headers=admin_headers)
+    assert subscription.status_code == 200
+    assert subscription.json['subscription']['plan'] == 'Starter'
+    assert subscription.json['subscription']['limits']['quotes_per_month'] == 50
+
+    canceled = client.post(f'/api/tenants/{tenant_id}/subscription/cancel', headers=admin_headers)
+    assert canceled.status_code == 200
+    assert canceled.json['subscription']['cancel_at_period_end'] is True
+    resumed = client.post(f'/api/tenants/{tenant_id}/subscription/resume', headers=admin_headers)
+    assert resumed.status_code == 200
+    assert resumed.json['subscription']['cancel_at_period_end'] is False
+
+    too_few_seats = client.patch(f'/api/tenants/{tenant_id}/subscription', headers=admin_headers, json={'plan': 'Starter', 'seats': 1, 'status': 'active'})
+    assert too_few_seats.status_code == 400
+    assert too_few_seats.json['code'] == 'active_members_exceed_seats'
+
+    created = client.post('/api/tenants', headers=admin_headers, json={'name': 'Subscription Limit Workspace'})
+    assert created.status_code == 201
+    limited_tenant_id = created.json['tenant']['id']
+    limited = client.patch(f'/api/tenants/{limited_tenant_id}/subscription', headers=admin_headers, json={'plan': 'Starter', 'seats': 1, 'status': 'active'})
+    assert limited.status_code == 200
+    invite = client.post('/api/access/users', headers=admin_headers, json={'name': 'Over Seat User', 'email': 'over-seat@example.com', 'role': 'sales'})
+    assert invite.status_code == 402
+    assert invite.json['code'] == 'subscription_limit_reached'
+    canceled_plan = client.patch(f'/api/tenants/{limited_tenant_id}/subscription', headers=admin_headers, json={'plan': 'Starter', 'seats': 1, 'status': 'canceled'})
+    assert canceled_plan.status_code == 200
+    blocked_quote = client.post('/api/quotes', headers=admin_headers, json={'customer': 'Blocked workspace', 'items': [{'description': 'Blocked item', 'quantity': 1, 'unit_price': 100}]})
+    assert blocked_quote.status_code == 402
+    assert blocked_quote.json['code'] == 'subscription_inactive'
+
+
+def test_subscription_webhook_updates_status_and_is_idempotent(monkeypatch, client, admin_headers):
+    tenant_id = client.get('/api/tenants', headers=admin_headers).json['active_tenant_id']
+    payload = {'id': 'evt_subscription_feature_4', 'type': 'checkout.session.completed', 'data': {'object': {'id': 'cs_feature_4', 'subscription': 'sub_feature_4', 'customer': 'cus_feature_4', 'metadata': {'tenant_id': str(tenant_id), 'plan': 'Growth'}}}}
+    raw = json.dumps(payload, separators=(',', ':')).encode()
+    timestamp = int(time.time())
+    monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', 'subscription-webhook-secret')
+    signature = hmac.new(b'subscription-webhook-secret', f'{timestamp}.'.encode() + raw, hashlib.sha256).hexdigest()
+    response = client.post('/api/tenants/subscription/webhook/stripe', data=raw, content_type='application/json', headers={'Stripe-Signature': f't={timestamp},v1={signature}'})
+    assert response.status_code == 200
+    assert response.json['subscription']['plan'] == 'Growth'
+    assert response.json['subscription']['status'] == 'active'
+    duplicate = client.post('/api/tenants/subscription/webhook/stripe', data=raw, content_type='application/json', headers={'Stripe-Signature': f't={timestamp},v1={signature}'})
+    assert duplicate.status_code == 200
+    assert duplicate.json['idempotent'] is True
+    with client.application.app_context():
+        item = db.session.scalar(db.select(Subscription).where(Subscription.tenant_id == tenant_id))
+        assert item.provider_subscription_id == 'sub_feature_4'
 
 
 def test_workspace_switch_isolates_business_records(client, admin_headers):

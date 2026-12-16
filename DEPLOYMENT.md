@@ -73,6 +73,21 @@ PAYMENT_CANCEL_URL=https://YOUR-FRONTEND-URL/#/app/invoices
 
 Configure the provider webhook endpoint as `/api/payments/webhook/stripe` or `/api/payments/webhook/razorpay`. Test a successful payment, failed payment, duplicate webhook delivery, partial refund, full refund, and dispute before enabling `PAYMENT_LIVE_REFUNDS=true`.
 
+### SaaS subscriptions
+
+Workspace subscriptions use a 14-day trial by default. Configure Stripe Billing for paid plans; Stripe Checkout metadata carries the workspace id and plan, and the API accepts subscription lifecycle events at `/api/tenants/subscription/webhook/stripe`.
+
+```env
+SUBSCRIPTION_TRIAL_DAYS=14
+SUBSCRIPTION_CURRENCY=INR
+SUBSCRIPTION_SUCCESS_URL=https://YOUR-FRONTEND-URL/#/app/tenant-workspaces
+SUBSCRIPTION_CANCEL_URL=https://YOUR-FRONTEND-URL/#/app/tenant-workspaces
+STRIPE_PRICE_GROWTH=price_...
+STRIPE_PRICE_SCALE=price_...
+```
+
+The API enforces active-member seats and monthly quote limits, exposes current usage and trial status, and supports cancellation at period end with resume. Keep billing webhook delivery enabled so provider status changes are reflected in the workspace.
+
 ## Render deployment
 
 1. Push this repository to GitHub.
@@ -101,6 +116,11 @@ PAYMENT_PROVIDER      = stripe or razorpay
 STRIPE_SECRET_KEY     = provider secret, if using Stripe
 STRIPE_WEBHOOK_SECRET = provider webhook secret, if using Stripe
 PAYMENT_LIVE_REFUNDS  = true after refund testing
+SUBSCRIPTION_TRIAL_DAYS = 14
+SUBSCRIPTION_SUCCESS_URL = https://YOUR-FRONTEND-URL/#/app/tenant-workspaces
+SUBSCRIPTION_CANCEL_URL  = https://YOUR-FRONTEND-URL/#/app/tenant-workspaces
+STRIPE_PRICE_GROWTH      = Stripe Growth recurring price id
+STRIPE_PRICE_SCALE       = Stripe Scale recurring price id
 ```
 
 Render uses `/api/health` as the health check path. The endpoint performs a database query and reports the configured storage provider.

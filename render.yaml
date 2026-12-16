@@ -62,6 +62,18 @@ services:
         sync: false
       - key: PAYMENT_CANCEL_URL
         sync: false
+      - key: SUBSCRIPTION_TRIAL_DAYS
+        value: "14"
+      - key: SUBSCRIPTION_CURRENCY
+        value: INR
+      - key: SUBSCRIPTION_SUCCESS_URL
+        sync: false
+      - key: SUBSCRIPTION_CANCEL_URL
+        sync: false
+      - key: STRIPE_PRICE_GROWTH
+        sync: false
+      - key: STRIPE_PRICE_SCALE
+        sync: false
       - key: RATE_LIMIT_PER_MINUTE
         value: "120"
       - key: DEFAULT_DEPOSIT_PERCENT

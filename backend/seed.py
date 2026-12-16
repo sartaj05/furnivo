@@ -86,7 +86,7 @@ def seed_tenants():
         tenant = Tenant(name='Furnivo Demo Workspace', slug='furnivo-demo', plan='Starter', status='Trial', branding_json='{}')
         db.session.add(tenant); db.session.flush()
     if not db.session.scalar(db.select(Subscription).where(Subscription.tenant_id == tenant.id)):
-        db.session.add(Subscription(tenant_id=tenant.id, provider='demo', plan='Starter', status='trialing', seats=5, monthly_amount=0))
+        db.session.add(Subscription(tenant_id=tenant.id, provider='demo', plan='Starter', status='trialing', seats=10, monthly_amount=0))
     for user in db.session.scalars(db.select(User)).all():
         if not db.session.scalar(db.select(TenantMembership).where(TenantMembership.tenant_id == tenant.id, TenantMembership.user_id == user.id)):
             db.session.add(TenantMembership(tenant_id=tenant.id, user_id=user.id, role='Owner' if user.id == admin.id else 'Member', status='Active'))

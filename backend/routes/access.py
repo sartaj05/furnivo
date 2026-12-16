@@ -7,6 +7,7 @@ from werkzeug.security import generate_password_hash
 from ..extensions import db
 from ..models import AccessPermission, ApprovalRequest, Department, Order, ProjectOwnership, StaffInvitation, User, UserDepartment
 from ..services.audit import record_audit
+from ..services.subscriptions import check_subscription_limit
 from ..utils import current_user, roles_required
 
 access_bp = Blueprint('access', __name__)
@@ -37,6 +38,9 @@ def invite_staff():
     role = str(payload.get('role', 'sales')).strip().lower()
     if len(name) < 2 or '@' not in email or role not in STAFF_ROLES:
         return jsonify({'message': 'Name, valid email, and a supported staff role are required.'}), 400
+    allowed, limit = check_subscription_limit(current_user().active_tenant, 'users')
+    if not allowed:
+        return jsonify(limit), limit.get('status', 402)
     if db.session.scalar(db.select(User).where(func.lower(User.email) == email)):
         return jsonify({'message': 'An active account with this email already exists.'}), 409
     pending = db.session.scalar(db.select(StaffInvitation).where(func.lower(StaffInvitation.email) == email, StaffInvitation.accepted_at.is_(None)))

@@ -952,13 +952,39 @@ class Subscription(TimestampMixin, db.Model):
     tenant_id = db.Column(db.Integer, db.ForeignKey('tenants.id', ondelete='CASCADE'), nullable=False, unique=True, index=True)
     provider = db.Column(db.String(40), nullable=False, default='demo')
     external_id = db.Column(db.String(180), nullable=False, default='')
+    provider_customer_id = db.Column(db.String(180), nullable=False, default='')
+    provider_subscription_id = db.Column(db.String(180), nullable=False, default='')
+    checkout_session_id = db.Column(db.String(180), nullable=False, default='')
+    checkout_idempotency_key = db.Column(db.String(180), nullable=False, default='')
     plan = db.Column(db.String(40), nullable=False, default='Starter')
     status = db.Column(db.String(30), nullable=False, default='trialing')
     seats = db.Column(db.Integer, nullable=False, default=5)
     monthly_amount = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    trial_ends_at = db.Column(db.DateTime(timezone=True))
     current_period_end = db.Column(db.Date)
+    cancel_at_period_end = db.Column(db.Boolean, nullable=False, default=False)
+    canceled_at = db.Column(db.DateTime(timezone=True))
+    failure_reason = db.Column(db.String(255), nullable=False, default='')
+    last_billing_event_at = db.Column(db.DateTime(timezone=True))
     tenant = db.relationship('Tenant', back_populates='subscription')
-    def to_dict(self): return {'id': self.id, 'tenant_id': self.tenant_id, 'provider': self.provider, 'external_id': self.external_id, 'plan': self.plan, 'status': self.status, 'seats': self.seats, 'monthly_amount': float(self.monthly_amount or 0), 'current_period_end': self.current_period_end.isoformat() if self.current_period_end else None}
+    def to_dict(self): return {'id': self.id, 'tenant_id': self.tenant_id, 'provider': self.provider, 'external_id': self.external_id, 'provider_customer_id': self.provider_customer_id, 'provider_subscription_id': self.provider_subscription_id, 'checkout_session_id': self.checkout_session_id, 'plan': self.plan, 'status': self.status, 'seats': self.seats, 'monthly_amount': float(self.monthly_amount or 0), 'trial_ends_at': self.trial_ends_at.isoformat() if self.trial_ends_at else None, 'current_period_end': self.current_period_end.isoformat() if self.current_period_end else None, 'cancel_at_period_end': self.cancel_at_period_end, 'canceled_at': self.canceled_at.isoformat() if self.canceled_at else None, 'failure_reason': self.failure_reason}
+
+
+class SubscriptionEvent(TimestampMixin, db.Model):
+    __tablename__ = 'subscription_events'
+    __table_args__ = (db.UniqueConstraint('provider', 'event_id', name='uq_subscription_event_provider_id'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey('tenants.id', ondelete='SET NULL'), nullable=True, index=True)
+    provider = db.Column(db.String(40), nullable=False)
+    event_id = db.Column(db.String(180), nullable=False)
+    event_type = db.Column(db.String(120), nullable=False, default='')
+    status = db.Column(db.String(30), nullable=False, default='processing')
+    error = db.Column(db.String(255), nullable=False, default='')
+    processed_at = db.Column(db.DateTime(timezone=True))
+
+    def to_dict(self):
+        return {'id': self.id, 'tenant_id': self.tenant_id, 'provider': self.provider, 'event_id': self.event_id, 'event_type': self.event_type, 'status': self.status, 'error': self.error, 'processed_at': self.processed_at.isoformat() if self.processed_at else None, 'created_at': self.created_at.isoformat()}
 
 class Warehouse(TenantScopedMixin, TimestampMixin, db.Model):
     __tablename__ = 'warehouses'

@@ -12,6 +12,7 @@ def deployment_checks(config):
     payment_configured = (payment_provider == 'stripe' and bool(os.getenv('STRIPE_SECRET_KEY'))) or (payment_provider == 'razorpay' and bool(os.getenv('RAZORPAY_KEY_ID') and os.getenv('RAZORPAY_KEY_SECRET')))
     payment_webhook_configured = bool(os.getenv('STRIPE_WEBHOOK_SECRET') if payment_provider == 'stripe' else os.getenv('RAZORPAY_WEBHOOK_SECRET') if payment_provider == 'razorpay' else os.getenv('PAYMENT_WEBHOOK_SECRET'))
     payment_refunds_configured = os.getenv('PAYMENT_LIVE_REFUNDS', 'false').lower() == 'true'
+    subscription_billing_configured = bool(os.getenv('STRIPE_SECRET_KEY') and os.getenv('STRIPE_PRICE_GROWTH') and os.getenv('STRIPE_PRICE_SCALE'))
     checks = [
         {'name': 'Application secrets', 'ok': len(secret) >= 32 and len(jwt_secret) >= 32 and 'change-before-production' not in secret, 'detail': 'SECRET_KEY and JWT_SECRET_KEY must be long, private values.'},
         {'name': 'Seed policy', 'ok': not production_like or not config.get('AUTO_SEED', True), 'detail': 'AUTO_SEED should be false outside development.'},
@@ -20,6 +21,7 @@ def deployment_checks(config):
         {'name': 'Live payment provider', 'ok': not production_like or payment_configured, 'detail': 'Set PAYMENT_PROVIDER to stripe or razorpay and configure its server-side credentials.'},
         {'name': 'Payment webhooks', 'ok': not production_like or payment_webhook_configured, 'detail': 'Configure the selected provider webhook secret before accepting live payments.'},
         {'name': 'Live refunds', 'ok': not production_like or payment_refunds_configured, 'detail': 'Enable PAYMENT_LIVE_REFUNDS after provider refund testing is complete.'},
+        {'name': 'SaaS subscription billing', 'ok': not production_like or subscription_billing_configured, 'detail': 'Configure Stripe Billing credentials and recurring Growth/Scale price ids.'},
         {'name': 'Playwright smoke target', 'ok': not e2e_required or bool(os.getenv('E2E_BASE_URL')), 'detail': 'Set E2E_BASE_URL so the deployment pipeline can run browser smoke tests against the deployed frontend.'},
     ]
     return {'environment': environment, 'ready': all(item['ok'] for item in checks), 'checks': checks, 'mode': 'api'}
