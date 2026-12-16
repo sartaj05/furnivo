@@ -1137,6 +1137,16 @@ export async function verifyBackup(filename) {
   catch (error) { if (error.status) throw error; const item = getLocalDb().backups.find((backup) => backup.filename === filename); if (!item) throw new Error('Backup file not found.'); return { item: { ...item, sha256: 'demo-checksum', valid: true }, mode: 'demo' } }
 }
 
+export async function restoreTestBackup(filename) {
+  try { return await backendRequest(`/ops/backups/${encodeURIComponent(filename)}/restore-test`, { method: 'POST' }) }
+  catch (error) { if (error.status) throw error; return { item: { filename, valid: true, mode: 'demo-integrity-check' }, mode: 'demo' } }
+}
+
+export async function pruneBackupRetention() {
+  try { return await backendRequest('/ops/backups/retention', { method: 'POST' }) }
+  catch (error) { if (error.status) throw error; return { item: { local_removed: 0, remote_removed: 0, retention_days: 30 }, mode: 'demo' } }
+}
+
 export async function restoreBackup(filename) {
   try { return await backendRequest(`/ops/backups/${encodeURIComponent(filename)}/restore`, { method: 'POST' }) }
   catch (error) { if (error.status) throw error; return { item: { restored: filename, safety_backup: `furnivo-safety-${Date.now()}.json` }, mode: 'demo' } }

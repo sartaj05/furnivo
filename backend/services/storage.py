@@ -17,6 +17,9 @@ def save_asset(file_storage, folder='furnivo/uploads'):
     if extension not in ALLOWED_EXTENSIONS:
         raise ValueError('Only PNG, JPG, JPEG and WEBP images are supported.')
 
+    if current_app.config.get('REQUIRE_CLOUD_STORAGE') and not current_app.config.get('CLOUDINARY_URL'):
+        raise RuntimeError('Cloudinary is required for durable file storage in this environment.')
+
     if current_app.config.get('CLOUDINARY_URL'):
         import cloudinary
         import cloudinary.uploader

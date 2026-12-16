@@ -4,7 +4,7 @@ from ..extensions import db
 
 
 def run_health_check(config):
-    checks = {'database': 'ok', 'storage': 'cloudinary' if config.get('CLOUDINARY_URL') else 'local'}
+    checks = {'database': 'ok', 'storage': 'cloudinary' if config.get('CLOUDINARY_URL') else 'local', 'backup_storage': 's3' if config.get('BACKUP_S3_BUCKET') else 'local'}
     try:
         db.session.execute(text('SELECT 1'))
     except Exception:
@@ -17,5 +17,6 @@ def run_health_check(config):
         'version': config['APP_VERSION'],
         'environment': config['ENVIRONMENT'],
         'storage_provider': checks['storage'],
+        'backup_storage_provider': checks['backup_storage'],
         'payment_provider': os.getenv('PAYMENT_PROVIDER', 'demo'),
     }

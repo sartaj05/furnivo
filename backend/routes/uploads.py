@@ -21,6 +21,8 @@ def upload_product_image():
         result = save_product_image(request.files.get('file'))
     except ValueError as exc:
         return jsonify({'message': str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({'message': str(exc)}), 503
     asset = register_asset(result, 'product', request.form.get('product_id', ''))
     result['asset_id'] = asset.id
     return jsonify({'item': result, 'mode': 'api'}), 201
@@ -33,6 +35,8 @@ def upload_field_proof():
         result = save_asset(request.files.get('file'), folder='furnivo/field-proofs')
     except ValueError as exc:
         return jsonify({'message': str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({'message': str(exc)}), 503
     asset = register_asset(result, 'field_visit', request.form.get('visit_id', ''))
     result['asset_id'] = asset.id
     return jsonify({'item': result, 'mode': 'api'}), 201
@@ -45,6 +49,8 @@ def upload_design_room():
         result = save_asset(request.files.get('file'), folder='furnivo/design-rooms')
     except ValueError as exc:
         return jsonify({'message': str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({'message': str(exc)}), 503
     asset = register_asset(result, 'design_room', request.form.get('brief_id', ''))
     result['asset_id'] = asset.id; result['entity_type'] = asset.entity_type
     return jsonify({'item': result, 'mode': 'api'}), 201
@@ -62,6 +68,8 @@ def upload_production_task_photo():
         result = save_asset(request.files.get('file'), folder='furnivo/production-tasks')
     except ValueError as exc:
         return jsonify({'message': str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({'message': str(exc)}), 503
     asset = register_asset(result, 'production_task', request.form.get('task_id', ''))
     result['asset_id'] = asset.id; result['entity_type'] = asset.entity_type; result['entity_id'] = asset.entity_id
     return jsonify({'item': result, 'mode': 'api'}), 201
@@ -74,6 +82,8 @@ def upload_quality_inspection_photo():
         result = save_asset(request.files.get('file'), folder='furnivo/quality-inspections')
     except ValueError as exc:
         return jsonify({'message': str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({'message': str(exc)}), 503
     asset = register_asset(result, 'quality_inspection', request.form.get('inspection_id', ''))
     result['asset_id'] = asset.id; result['entity_type'] = asset.entity_type; result['entity_id'] = asset.entity_id
     return jsonify({'item': result, 'mode': 'api'}), 201

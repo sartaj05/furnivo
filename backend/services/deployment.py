@@ -16,6 +16,8 @@ def deployment_checks(config):
     notification_email_configured = bool(os.getenv('NOTIFICATION_EMAIL_URL') or os.getenv('SMTP_HOST'))
     notification_whatsapp_configured = bool(os.getenv('WHATSAPP_WEBHOOK_URL') or (os.getenv('TWILIO_ACCOUNT_SID') and os.getenv('TWILIO_AUTH_TOKEN') and os.getenv('TWILIO_WHATSAPP_FROM')))
     notification_webhook_configured = bool(os.getenv('NOTIFICATION_WEBHOOK_SECRET'))
+    cloud_storage_configured = bool(config.get('CLOUDINARY_URL'))
+    durable_backups_configured = bool(os.getenv('BACKUP_S3_BUCKET'))
     checks = [
         {'name': 'Application secrets', 'ok': len(secret) >= 32 and len(jwt_secret) >= 32 and 'change-before-production' not in secret, 'detail': 'SECRET_KEY and JWT_SECRET_KEY must be long, private values.'},
         {'name': 'Seed policy', 'ok': not production_like or not config.get('AUTO_SEED', True), 'detail': 'AUTO_SEED should be false outside development.'},
@@ -28,6 +30,8 @@ def deployment_checks(config):
         {'name': 'Notification email delivery', 'ok': not production_like or notification_email_configured, 'detail': 'Configure NOTIFICATION_EMAIL_URL or SMTP_HOST for transactional email delivery.'},
         {'name': 'Notification WhatsApp delivery', 'ok': not production_like or notification_whatsapp_configured, 'detail': 'Configure WHATSAPP_WEBHOOK_URL or the Twilio WhatsApp credentials for WhatsApp delivery.'},
         {'name': 'Notification delivery callbacks', 'ok': not production_like or notification_webhook_configured, 'detail': 'Set NOTIFICATION_WEBHOOK_SECRET before accepting provider delivery callbacks.'},
+        {'name': 'Durable object storage', 'ok': not production_like or cloud_storage_configured, 'detail': 'Configure CLOUDINARY_URL so production uploads do not use ephemeral local storage.'},
+        {'name': 'Durable database backups', 'ok': not production_like or durable_backups_configured, 'detail': 'Configure BACKUP_S3_BUCKET for encrypted, retained backup copies outside the web service.'},
         {'name': 'Playwright smoke target', 'ok': not e2e_required or bool(os.getenv('E2E_BASE_URL')), 'detail': 'Set E2E_BASE_URL so the deployment pipeline can run browser smoke tests against the deployed frontend.'},
     ]
     return {'environment': environment, 'ready': all(item['ok'] for item in checks), 'checks': checks, 'mode': 'api'}

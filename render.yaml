@@ -20,6 +20,26 @@ services:
         value: furnivo-demo
       - key: CLOUDINARY_URL
         sync: false
+      - key: REQUIRE_CLOUD_STORAGE
+        value: "true"
+      - key: BACKUP_RETENTION_DAYS
+        value: "30"
+      - key: BACKUP_S3_BUCKET
+        sync: false
+      - key: BACKUP_S3_PREFIX
+        value: furnivo/database
+      - key: BACKUP_S3_REGION
+        sync: false
+      - key: BACKUP_S3_ENDPOINT_URL
+        sync: false
+      - key: BACKUP_S3_SSE
+        value: AES256
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_SESSION_TOKEN
+        sync: false
       - key: AUTH_EMAIL_URL
         sync: false
       - key: AUTH_EMAIL_TOKEN

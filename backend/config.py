@@ -33,6 +33,7 @@ class Config:
     ]
     CLOUDINARY_URL = os.getenv('CLOUDINARY_URL', '')
     CLOUDINARY_FOLDER = os.getenv('CLOUDINARY_FOLDER', 'furnivo')
+    REQUIRE_CLOUD_STORAGE = os.getenv('REQUIRE_CLOUD_STORAGE', 'true' if ENVIRONMENT in {'staging', 'production'} else 'false').lower() == 'true'
     AUTO_SEED = os.getenv('AUTO_SEED', 'true').lower() == 'true'
     RATE_LIMIT_PER_MINUTE = int(os.getenv('RATE_LIMIT_PER_MINUTE', '120'))
     DEFAULT_DEPOSIT_PERCENT = int(os.getenv('DEFAULT_DEPOSIT_PERCENT', '30'))
@@ -41,6 +42,11 @@ class Config:
     REQUIRE_EMAIL_VERIFICATION = os.getenv('REQUIRE_EMAIL_VERIFICATION', 'true' if ENVIRONMENT == 'production' else 'false').lower() == 'true'
     REQUIRE_MFA_FOR_ADMIN = os.getenv('REQUIRE_MFA_FOR_ADMIN', 'true' if ENVIRONMENT == 'production' else 'false').lower() == 'true'
     BACKUP_FOLDER = os.getenv('BACKUP_FOLDER', str(BASE_DIR / 'backups'))
+    BACKUP_RETENTION_DAYS = int(os.getenv('BACKUP_RETENTION_DAYS', '30'))
+    BACKUP_S3_BUCKET = os.getenv('BACKUP_S3_BUCKET', '')
+    BACKUP_S3_PREFIX = os.getenv('BACKUP_S3_PREFIX', 'furnivo/database').strip('/')
+    BACKUP_S3_REGION = os.getenv('BACKUP_S3_REGION', '')
+    BACKUP_S3_ENDPOINT_URL = os.getenv('BACKUP_S3_ENDPOINT_URL', '')
     EINVOICE_PROVIDER = os.getenv('EINVOICE_PROVIDER', 'demo')
     BACKGROUND_JOB_MODE = os.getenv('BACKGROUND_JOB_MODE', 'thread').lower()
     LOGIN_MAX_ATTEMPTS = int(os.getenv('LOGIN_MAX_ATTEMPTS', '5'))

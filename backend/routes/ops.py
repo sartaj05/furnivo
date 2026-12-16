@@ -1,7 +1,7 @@
 import os
 from flask import Blueprint, current_app, jsonify
 from ..extensions import db
-from ..services.ops import backup_database, list_backups, restore_backup, verify_backup
+from ..services.ops import backup_database, list_backups, prune_backups, restore_backup, restore_test_backup, verify_backup
 from ..services.health import run_health_check
 from ..services.deployment import deployment_checks
 from ..utils import roles_required
@@ -35,12 +35,29 @@ def create_backup():
     except RuntimeError as exc: return jsonify({'message': str(exc)}), 503
 
 
+@ops_bp.post('/backups/retention')
+@roles_required('admin')
+def prune_backup_retention():
+    try: return jsonify({'item': prune_backups(current_app), 'mode': 'api'}), 200
+    except RuntimeError as exc: return jsonify({'message': str(exc)}), 503
+
+
 @ops_bp.get('/backups/<path:filename>/verify')
 @roles_required('admin')
 def verify_backup_file(filename):
     item = verify_backup(current_app, filename)
     if not item: return jsonify({'message': 'Backup file not found.'}), 404
     return jsonify({'item': item, 'mode': 'api'})
+
+
+@ops_bp.post('/backups/<path:filename>/restore-test')
+@roles_required('admin')
+def restore_test_backup_file(filename):
+    try:
+        item = restore_test_backup(current_app, filename)
+        if not item: return jsonify({'message': 'Backup file not found.'}), 404
+        return jsonify({'item': item, 'mode': 'api'}), 200
+    except RuntimeError as exc: return jsonify({'message': str(exc)}), 501
 
 
 @ops_bp.post('/backups/<path:filename>/restore')

@@ -3,12 +3,14 @@ import hmac
 import io
 import json
 import re
+import sqlite3
 import time
 from datetime import date, datetime, timedelta, timezone
 
 from backend.extensions import db
 from backend.models import Customer, MfaSetting, Notification, NotificationDelivery, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
 from backend.services.payments import normalize_webhook
+from backend.services.ops import backup_database, restore_test_backup, verify_backup
 from backend.routes.auth import _failed_logins
 
 
@@ -478,6 +480,35 @@ def test_backup_verification_is_admin_only(client, admin_headers):
     assert missing.status_code == 404
     forbidden = client.get('/api/ops/backups/missing.db/verify')
     assert forbidden.status_code in {401, 404, 422}
+
+
+def test_backup_integrity_and_restore_test_for_sqlite(app, tmp_path):
+    source = tmp_path / 'source.db'
+    backup_folder = tmp_path / 'backups'
+    with sqlite3.connect(source) as connection:
+        connection.execute('CREATE TABLE recovery_probe (id INTEGER PRIMARY KEY, value TEXT)')
+        connection.execute("INSERT INTO recovery_probe (value) VALUES ('ok')")
+    app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{source}'
+    app.config['BACKUP_FOLDER'] = str(backup_folder)
+    app.config['BACKUP_S3_BUCKET'] = ''
+    app.config['BACKUP_RETENTION_DAYS'] = 30
+    with app.app_context():
+        created = backup_database(app)
+        assert created['storage'] == 'local'
+        assert created['sha256']
+        verified = verify_backup(app, created['filename'])
+        assert verified['valid'] is True
+        restore_test = restore_test_backup(app, created['filename'])
+        assert restore_test['valid'] is True
+        assert restore_test['mode'] == 'sqlite_integrity_check'
+
+
+def test_production_uploads_require_cloudinary(app, client, admin_headers):
+    app.config['REQUIRE_CLOUD_STORAGE'] = True
+    app.config['CLOUDINARY_URL'] = ''
+    response = client.post('/api/uploads/product-image', headers=admin_headers, data={'file': (io.BytesIO(b'not-an-image'), 'product.png')}, content_type='multipart/form-data')
+    assert response.status_code == 503
+    assert 'Cloudinary' in response.json['message']
 
 
 def test_notification_provider_status_and_sms_configuration(client, admin_headers):

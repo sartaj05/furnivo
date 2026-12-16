@@ -8,7 +8,7 @@ A responsive furniture / interiors / building-material sales suite built with Re
 2. **Secure authentication** with Werkzeug password hashing, JWT access tokens and server-side role checks.
 3. **Product CRUD** for admins with search/category browsing for all allowed roles.
 4. **Product variants** including finish, dimensions, variant SKU, stock status and price delta.
-5. **Image upload workflow** using Cloudinary when `CLOUDINARY_URL` exists and local file storage otherwise. The frontend-only demo uses browser data URLs.
+5. **Image upload workflow** using Cloudinary in production and local file storage only for development/demo. The frontend-only demo uses browser data URLs.
 6. **Quotation line items** with products, variants, quantities, units and editable pricing.
 7. **Quotation PDF generation** with ReportLab on Flask and jsPDF as the frontend-only fallback.
 8. **Commercial calculations** including percentage discount, tax/GST, shipping and grand totals.
@@ -18,7 +18,7 @@ A responsive furniture / interiors / building-material sales suite built with Re
 12. **Payment reconciliation** with settlement records, failed/disputed payments, partial refunds and invoice balance updates.
 13. **Digital contracts and e-signatures** with locked signed versions and downloadable PDFs.
 14. **Customer project portal** with production progress, schedules, invoices, documents and support requests.
-15. **Operations tooling** with health checks, request IDs, rate limiting, database backups and admin deployment checks.
+15. **Operations tooling** with health checks, request IDs, rate limiting, durable S3-compatible database backups, retention, restore verification and admin deployment checks.
 16. **Automated test and CI pipeline** with backend API tests, frontend component tests, coverage output and GitHub Actions.
 17. **Secure session controls** with refresh rotation, logout/revocation, MFA challenges and secure cookies.
 18. **GST workflows** with CGST/SGST/IGST calculations, HSN/SAC data, e-invoice records and e-way bills.
@@ -344,10 +344,10 @@ The AI assistant works in demo mode without credentials. Configure `OPENAI_API_K
    - Run migrations and smoke tests in staging before changing production.
    - Add a manual production approval and rollback procedure.
 
-3. **External backup and restore automation**
-   - Schedule PostgreSQL backups outside the application filesystem.
-   - Keep retention copies and verify that a backup can be restored.
-   - The Operations screen can create/list backups, but hosted backups still need durable external storage.
+3. **External backup and restore verification**
+   - Configure the private S3-compatible backup bucket and retention policy in each hosted environment.
+   - Use the Operations screen to create, list, verify, prune and restore-test backups.
+   - Before launch, perform a full `pg_restore` into an isolated staging database and record the restore result.
 
 4. **Production security hardening**
    - Add login lockout and stronger administrator controls.
