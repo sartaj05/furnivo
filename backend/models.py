@@ -805,6 +805,11 @@ class BackgroundJob(TenantScopedMixin, TimestampMixin, db.Model):
     payload_json = db.Column(db.Text, nullable=False, default='{}')
     result_json = db.Column(db.Text, nullable=False, default='{}')
     error = db.Column(db.Text, nullable=False, default='')
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    max_attempts = db.Column(db.Integer, nullable=False, default=3)
+    next_run_at = db.Column(db.DateTime(timezone=True), nullable=True, index=True)
+    locked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    locked_by = db.Column(db.String(120), nullable=False, default='')
     created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     created_by = db.relationship('User')
 
@@ -812,7 +817,21 @@ class BackgroundJob(TenantScopedMixin, TimestampMixin, db.Model):
         import json
         try: payload = json.loads(self.payload_json or '{}'); result = json.loads(self.result_json or '{}')
         except (TypeError, ValueError): payload, result = {}, {}
-        return {'id': self.id, 'job_type': self.job_type, 'status': self.status, 'payload': payload, 'result': result, 'error': self.error, 'created_at': self.created_at.isoformat(), 'updated_at': self.updated_at.isoformat()}
+        return {
+            'id': self.id,
+            'job_type': self.job_type,
+            'status': self.status,
+            'payload': payload,
+            'result': result,
+            'error': self.error,
+            'attempt_count': self.attempt_count,
+            'max_attempts': self.max_attempts,
+            'next_run_at': self.next_run_at.isoformat() if self.next_run_at else None,
+            'locked_at': self.locked_at.isoformat() if self.locked_at else None,
+            'locked_by': self.locked_by,
+            'created_at': self.created_at.isoformat(),
+            'updated_at': self.updated_at.isoformat(),
+        }
 
 
 class Contract(TenantScopedMixin, TimestampMixin, db.Model):

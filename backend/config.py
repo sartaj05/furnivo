@@ -51,6 +51,9 @@ class Config:
     BACKGROUND_JOB_MODE = os.getenv('BACKGROUND_JOB_MODE', 'thread').lower()
     WORKER_POLL_INTERVAL_SECONDS = float(os.getenv('WORKER_POLL_INTERVAL_SECONDS', '5'))
     WORKER_ONCE = os.getenv('WORKER_ONCE', 'false').lower() == 'true'
+    WORKER_MAX_ATTEMPTS = int(os.getenv('WORKER_MAX_ATTEMPTS', '3'))
+    WORKER_LOCK_TIMEOUT_SECONDS = int(os.getenv('WORKER_LOCK_TIMEOUT_SECONDS', '300'))
+    WORKER_RETRY_BASE_SECONDS = int(os.getenv('WORKER_RETRY_BASE_SECONDS', '30'))
     LOGIN_MAX_ATTEMPTS = int(os.getenv('LOGIN_MAX_ATTEMPTS', '5'))
     LOGIN_LOCKOUT_MINUTES = int(os.getenv('LOGIN_LOCKOUT_MINUTES', '15'))
     PASSWORD_MIN_LENGTH = int(os.getenv('PASSWORD_MIN_LENGTH', '10'))

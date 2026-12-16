@@ -58,6 +58,12 @@ services:
         value: external
       - key: WORKER_POLL_INTERVAL_SECONDS
         value: "5"
+      - key: WORKER_MAX_ATTEMPTS
+        value: "3"
+      - key: WORKER_LOCK_TIMEOUT_SECONDS
+        value: "300"
+      - key: WORKER_RETRY_BASE_SECONDS
+        value: "30"
       - key: AUTO_SEED
         value: "false"
       - key: ENVIRONMENT
@@ -145,5 +151,11 @@ services:
         value: "5"
       - key: WORKER_ONCE
         value: "false"
+      - key: WORKER_MAX_ATTEMPTS
+        value: "3"
+      - key: WORKER_LOCK_TIMEOUT_SECONDS
+        value: "300"
+      - key: WORKER_RETRY_BASE_SECONDS
+        value: "30"
       - key: APP_VERSION
         value: furnivo-worker

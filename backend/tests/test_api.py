@@ -11,7 +11,7 @@ from backend.extensions import db
 from backend.models import BackgroundJob, Customer, MfaSetting, Notification, NotificationDelivery, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
 from backend.services.payments import normalize_webhook
 from backend.services.ops import backup_database, restore_test_backup, verify_backup
-from backend.services.jobs import process_next_job, worker_status
+from backend.services.jobs import claim_next_job, execute_job, process_next_job, worker_status
 from backend.routes.auth import _failed_logins
 
 
@@ -473,6 +473,33 @@ def test_external_worker_processes_database_job(app):
         assert process_next_job(app) is True
         db.session.refresh(job)
         assert job.status == 'Complete'
+
+
+def test_external_worker_claims_once_and_retries_failed_job(app):
+    app.config['BACKGROUND_JOB_MODE'] = 'external'
+    app.config['WORKER_RETRY_BASE_SECONDS'] = 1
+    with app.app_context():
+        user = db.session.scalar(db.select(User).where(User.email == 'admin@furnivo.demo'))
+        job = BackgroundJob(job_type='unsupported-job', tenant_id=user.active_tenant_id, created_by_id=user.id, max_attempts=2)
+        db.session.add(job)
+        db.session.commit()
+
+        first_claim = claim_next_job(app, 'worker-a')
+        second_claim = claim_next_job(app, 'worker-b')
+        assert first_claim == job.id
+        assert second_claim is None
+        execute_job(app, job.id, worker_id='worker-a')
+        db.session.refresh(job)
+        assert job.status == 'Queued'
+        assert job.attempt_count == 1
+        assert job.locked_by == ''
+
+        job.next_run_at = None
+        db.session.commit()
+        assert process_next_job(app, worker_id='worker-b') is True
+        db.session.refresh(job)
+        assert job.status == 'Failed'
+        assert job.attempt_count == 2
 
 
 def test_security_policy_and_login_lockout(client, app):

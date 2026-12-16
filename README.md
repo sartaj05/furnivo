@@ -359,8 +359,9 @@ The AI assistant works in demo mode without credentials. Configure `OPENAI_API_K
    - Add PostgreSQL integration tests and coverage thresholds for important backend routes.
 
 6. **Reliable background processing**
-   - The production Render blueprint now includes a separate `furnivo-worker` service for database-backed jobs.
-   - Add durable queue locking, retry policies, scheduled notification dispatch and worker metrics before increasing worker concurrency.
+   - The production Render blueprint includes a separate `furnivo-worker` service for database-backed jobs.
+   - Jobs now use durable database claims, worker leases, exponential retries, and maximum-attempt failure state.
+   - Scheduled notification dispatch, worker metrics, and multi-worker concurrency are the next operations updates.
 
 7. **Advanced reporting and integrations**
    - Add live profit-margin forecasting, capacity forecasting and customer lifetime value.
