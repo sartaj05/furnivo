@@ -248,18 +248,16 @@ def retry_pending_deliveries(limit=25):
     return [deliver_notification(item.notification, item.channel, item.recipient, existing_delivery=item) for item in items]
 
 
-def dispatch_scheduled_notifications(limit=25):
+def dispatch_scheduled_notifications(notification_ids=None, limit=25):
     now = _now()
-    items = db.session.scalars(
-        db.select(Notification)
-        .where(
-            Notification.scheduled_for.is_not(None),
-            Notification.scheduled_for <= now,
-            Notification.delivery_status == 'scheduled',
-        )
-        .order_by(Notification.scheduled_for, Notification.id)
-        .limit(limit)
-    ).all()
+    query = db.select(Notification).where(
+        Notification.scheduled_for.is_not(None),
+        Notification.scheduled_for <= now,
+        Notification.delivery_status == 'scheduled',
+    )
+    if notification_ids:
+        query = query.where(Notification.id.in_(notification_ids))
+    items = db.session.scalars(query.order_by(Notification.scheduled_for, Notification.id).limit(limit)).all()
     results = []
     for item in items:
         if item.channel == 'in_app':

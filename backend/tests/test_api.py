@@ -553,15 +553,17 @@ def test_production_uploads_require_cloudinary(app, client, admin_headers):
     assert 'Cloudinary' in response.json['message']
 
 
-def test_notification_provider_status_and_sms_configuration(client, admin_headers):
+def test_notification_provider_status_and_sms_configuration(app, client, admin_headers):
+    app.config['BACKGROUND_JOB_MODE'] = 'external'
     status = client.get('/api/notifications/provider-status', headers=admin_headers)
     assert status.status_code == 200
     assert set(status.json['channels']) >= {'email', 'whatsapp', 'sms'}
     notifications = client.get('/api/notifications', headers=admin_headers)
     item_id = notifications.json['items'][0]['id']
     sms = client.post(f'/api/notifications/{item_id}/deliver', headers=admin_headers, json={'channel': 'sms', 'recipient': '+919999999999'})
-    assert sms.status_code == 200
-    assert sms.json['item']['status'] == 'pending_configuration'
+    assert sms.status_code == 202
+    assert sms.json['item']['status'] == 'queued'
+    assert sms.json['job']['job_type'] == 'notification-delivery'
 
 
 def test_notification_provider_status_supports_twilio_channels(monkeypatch, client, admin_headers):
@@ -621,18 +623,27 @@ def test_client_workspace_records_are_scoped(client):
     assert approvals.status_code == 403
 
 
-def test_notification_delivery_is_retryable(client, admin_headers):
+def test_notification_delivery_is_retryable(app, client, admin_headers):
+    app.config['BACKGROUND_JOB_MODE'] = 'external'
     notifications = client.get('/api/notifications', headers=admin_headers)
     notification_id = notifications.json['items'][0]['id']
     delivery = client.post(f'/api/notifications/{notification_id}/deliver', headers=admin_headers, json={'channel': 'email', 'recipient': 'demo@example.com'})
-    assert delivery.status_code == 200
-    assert delivery.json['item']['attempt_count'] == 1
+    assert delivery.status_code == 202
+    assert delivery.json['item']['attempt_count'] == 0
+    assert delivery.json['item']['status'] == 'queued'
+    process_next_job(app, worker_id='notification-worker')
+    with app.app_context():
+        queued_delivery = db.session.get(NotificationDelivery, delivery.json['item']['id'])
+        assert queued_delivery.attempt_count == 1
+        assert queued_delivery.status == 'pending_configuration'
     retry = client.post(f"/api/notifications/deliveries/{delivery.json['item']['id']}/retry", headers=admin_headers)
-    assert retry.status_code == 200
-    assert retry.json['item']['attempt_count'] == 2
+    assert retry.status_code == 202
+    assert retry.json['item']['attempt_count'] == 1
+    assert retry.json['item']['status'] == 'queued'
 
 
 def test_notification_scheduling_dispatch_and_provider_callback(monkeypatch, app, client, admin_headers):
+    app.config['BACKGROUND_JOB_MODE'] = 'external'
     future = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     scheduled = client.post('/api/notifications/schedule', headers=admin_headers, json={
         'title': 'Delivery reminder',
@@ -651,9 +662,13 @@ def test_notification_scheduling_dispatch_and_provider_callback(monkeypatch, app
         notification.scheduled_for = datetime.now(timezone.utc) - timedelta(minutes=1)
         db.session.commit()
     processed = client.post('/api/notifications/process-scheduled', headers=admin_headers)
-    assert processed.status_code == 200
-    assert processed.json['count'] == 1
-    assert processed.json['items'][0]['status'] == 'pending_configuration'
+    assert processed.status_code == 202
+    assert processed.json['queued'] is True
+    assert processed.json['job']['job_type'] == 'notification-dispatch'
+    process_next_job(app, worker_id='notification-worker')
+    with app.app_context():
+        delivery = db.session.scalar(db.select(NotificationDelivery).where(NotificationDelivery.notification_id == notification_id))
+        assert delivery.status == 'pending_configuration'
 
     monkeypatch.setenv('NOTIFICATION_WEBHOOK_SECRET', 'notification-webhook-test')
     with app.app_context():

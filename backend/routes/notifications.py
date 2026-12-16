@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from ..extensions import db
 from ..models import Notification, NotificationDelivery, User
-from ..services.notifications import dispatch_scheduled_notifications, deliver_notification, normalize_delivery_webhook, notification_provider_status, retry_pending_deliveries, schedule_notification, verify_notification_webhook_signature
+from ..services.jobs import create_background_job, enqueue_job
+from ..services.notifications import normalize_delivery_webhook, notification_provider_status, schedule_notification, verify_notification_webhook_signature
 from ..services.audit import record_audit
 from ..tenancy import set_current_tenant
 from ..utils import current_user, roles_required
@@ -48,9 +49,12 @@ def deliver(notification_id):
     recipient = str(payload.get('recipient') or (current_user().email if channel == 'email' else '')).strip()
     if channel not in {'email', 'whatsapp', 'sms'} or not recipient:
         return jsonify({'message': 'Choose email, WhatsApp or SMS and provide a recipient.'}), 400
-    delivery = deliver_notification(item, channel, recipient)
-    record_audit(current_user().id, 'Notification delivery requested', 'notification', item.id, f'{channel} to {recipient}'); db.session.commit()
-    return jsonify({'item': delivery.to_dict(), 'mode': 'api'})
+    delivery = NotificationDelivery(notification_id=item.id, channel=channel, recipient=recipient, status='queued', next_attempt_at=datetime.now(timezone.utc))
+    item.delivery_status = 'queued'
+    db.session.add(delivery); db.session.flush()
+    job = create_background_job(current_app._get_current_object(), 'notification-delivery', current_user().active_tenant_id, current_user().id, {'delivery_id': delivery.id})
+    record_audit(current_user().id, 'Notification delivery queued', 'notification', item.id, f'{channel} to {recipient}'); db.session.commit(); enqueue_job(current_app._get_current_object(), job.id)
+    return jsonify({'item': delivery.to_dict(), 'job': job.to_dict(), 'mode': 'api'}), 202
 
 
 @notifications_bp.post('/deliveries/<int:delivery_id>/retry')
@@ -63,16 +67,19 @@ def retry_delivery(delivery_id):
         return jsonify({'message': 'You do not have access to this delivery.'}), 403
     if delivery.status == 'sent':
         return jsonify({'item': delivery.to_dict(), 'mode': 'api', 'idempotent': True})
-    item = deliver_notification(delivery.notification, delivery.channel, delivery.recipient, existing_delivery=delivery)
-    record_audit(current_user().id, 'Notification delivery retried', 'notification_delivery', item.id, item.channel); db.session.commit()
-    return jsonify({'item': item.to_dict(), 'mode': 'api'})
+    delivery.status = 'queued'
+    delivery.next_attempt_at = datetime.now(timezone.utc)
+    job = create_background_job(current_app._get_current_object(), 'notification-delivery', delivery.tenant_id, current_user().id, {'delivery_id': delivery.id})
+    record_audit(current_user().id, 'Notification delivery retry queued', 'notification_delivery', delivery.id, delivery.channel); db.session.commit(); enqueue_job(current_app._get_current_object(), job.id)
+    return jsonify({'item': delivery.to_dict(), 'job': job.to_dict(), 'mode': 'api'}), 202
 
 
 @notifications_bp.post('/deliveries/retry-pending')
 @roles_required('admin')
 def retry_pending():
-    items = retry_pending_deliveries()
-    return jsonify({'items': [item.to_dict() for item in items], 'count': len(items), 'mode': 'api'})
+    job = create_background_job(current_app._get_current_object(), 'notification-retry', current_user().active_tenant_id, current_user().id, next_run_at=datetime.now(timezone.utc))
+    db.session.commit(); enqueue_job(current_app._get_current_object(), job.id)
+    return jsonify({'job': job.to_dict(), 'count': 0, 'mode': 'api', 'queued': True}), 202
 
 
 def _parse_scheduled_for(value):
@@ -103,28 +110,30 @@ def schedule():
             )
         ).all()
         items = [schedule_notification(
-            user.id,
-            title,
-            body,
-            channel,
-            str(payload.get('recipient') or user.email),
-            scheduled_for,
-            related_type=str(payload.get('related_type', '')).strip(),
-            related_id=str(payload.get('related_id', '')).strip(),
-        ) for user in users]
+                user.id,
+                title,
+                body,
+                channel,
+                str(payload.get('recipient') or user.email),
+                scheduled_for,
+                related_type=str(payload.get('related_type', '')).strip(),
+                related_id=str(payload.get('related_id', '')).strip(),
+            ) for user in users]
     except ValueError as exc:
         return jsonify({'message': str(exc)}), 400
-    db.session.commit()
+    job = create_background_job(current_app._get_current_object(), 'notification-dispatch', current_user().active_tenant_id, current_user().id, {'notification_ids': [item.id for item in items]}, next_run_at=scheduled_for)
+    db.session.commit(); enqueue_job(current_app._get_current_object(), job.id)
     record_audit(current_user().id, 'Notification scheduled', 'notification', '', f'{len(items)} recipient(s) via {channel}')
     db.session.commit()
-    return jsonify({'items': [item.to_dict() for item in items], 'count': len(items), 'mode': 'api'}), 201
+    return jsonify({'items': [item.to_dict() for item in items], 'count': len(items), 'job': job.to_dict(), 'mode': 'api'}), 201
 
 
 @notifications_bp.post('/process-scheduled')
 @roles_required('admin')
 def process_scheduled():
-    items = dispatch_scheduled_notifications()
-    return jsonify({'items': [item.to_dict() if hasattr(item, 'to_dict') else item for item in items], 'count': len(items), 'mode': 'api'})
+    job = create_background_job(current_app._get_current_object(), 'notification-dispatch', current_user().active_tenant_id, current_user().id, next_run_at=datetime.now(timezone.utc))
+    db.session.commit(); enqueue_job(current_app._get_current_object(), job.id)
+    return jsonify({'job': job.to_dict(), 'count': 0, 'mode': 'api', 'queued': True}), 202
 
 
 @notifications_bp.post('/webhooks/<provider>')
@@ -159,13 +168,18 @@ def broadcast_notification():
     if not title or not body: return jsonify({'message': 'Title and body are required.'}), 400
     if channel not in {'in_app', 'email', 'whatsapp', 'sms'}: return jsonify({'message': 'Channel must be in_app, email, WhatsApp or SMS.'}), 400
     roles = payload.get('roles') if isinstance(payload.get('roles'), list) else ['admin', 'sales', 'designer']
-    users = db.session.scalars(db.select(User).where(User.role.in_(roles), User.is_active.is_(True))).all(); items = []; deliveries = []
+    users = db.session.scalars(db.select(User).where(User.role.in_(roles), User.is_active.is_(True))).all(); items = []; deliveries = []; jobs = []
     for user in users:
         item = Notification(user_id=user.id, type='broadcast', channel=channel, title=title, body=body, related_type=str(payload.get('related_type', '')).strip(), related_id=str(payload.get('related_id', '')).strip())
         db.session.add(item); db.session.flush(); items.append(item)
-        if channel != 'in_app': deliveries.append(deliver_notification(item, channel, user.email if channel == 'email' else str(payload.get('recipient') or user.email)))
-    db.session.commit(); record_audit(current_user().id, 'Notification broadcast sent', 'notification', '', f'{len(items)} recipients via {channel}'); db.session.commit()
-    return jsonify({'items': [item.to_dict() for item in items], 'deliveries': [item.to_dict() for item in deliveries], 'mode': 'api'})
+        if channel != 'in_app':
+            delivery = NotificationDelivery(notification_id=item.id, channel=channel, recipient=user.email if channel == 'email' else str(payload.get('recipient') or user.email), status='queued', next_attempt_at=datetime.now(timezone.utc))
+            item.delivery_status = 'queued'; db.session.add(delivery); db.session.flush(); deliveries.append(delivery)
+            jobs.append(create_background_job(current_app._get_current_object(), 'notification-delivery', current_user().active_tenant_id, current_user().id, {'delivery_id': delivery.id}))
+    db.session.commit()
+    for job in jobs: enqueue_job(current_app._get_current_object(), job.id)
+    record_audit(current_user().id, 'Notification broadcast queued', 'notification', '', f'{len(items)} recipients via {channel}'); db.session.commit()
+    return jsonify({'items': [item.to_dict() for item in items], 'deliveries': [item.to_dict() for item in deliveries], 'jobs': [job.to_dict() for job in jobs], 'mode': 'api', 'queued': True})
 
 
 @notifications_bp.get('/delivery-summary')

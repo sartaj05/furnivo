@@ -6,10 +6,11 @@ from datetime import timedelta
 from threading import Event
 from uuid import uuid4
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 
 from ..extensions import db
-from ..models import BackgroundJob, Invoice, Order, Product, utcnow
+from ..models import BackgroundJob, Invoice, Notification, NotificationDelivery, Order, Product, utcnow
+from ..tenancy import clear_current_tenant, set_current_tenant
 
 executor = ThreadPoolExecutor(max_workers=2)
 
@@ -58,6 +59,20 @@ def worker_status(config):
         'max_attempts': _max_attempts(config),
         'retryable': True,
     }
+
+
+def create_background_job(app, job_type, tenant_id, created_by_id, payload=None, next_run_at=None):
+    item = BackgroundJob(
+        job_type=job_type,
+        tenant_id=tenant_id,
+        created_by_id=created_by_id,
+        payload_json=json.dumps(payload or {}),
+        max_attempts=_max_attempts(app.config),
+        next_run_at=next_run_at,
+    )
+    db.session.add(item)
+    db.session.flush()
+    return item
 
 
 def _reclaim_stale_jobs(app):
@@ -146,6 +161,9 @@ def execute_job(app, job_id, worker_id=None):
         job = db.session.get(BackgroundJob, job_id)
         if not job or job.status != 'Running' or job.locked_by != worker_id:
             return
+        if job.tenant_id:
+            set_current_tenant(job.tenant_id)
+        followup_job_id = None
         try:
             time.sleep(0.05)
             if job.job_type == 'catalog-reindex':
@@ -155,6 +173,8 @@ def execute_job(app, job_id, worker_id=None):
                     'orders': db.session.scalar(db.select(db.func.count()).select_from(Order)) or 0,
                     'invoices': db.session.scalar(db.select(db.func.count()).select_from(Invoice)) or 0,
                 }
+            elif job.job_type in {'notification-dispatch', 'notification-retry', 'notification-delivery'}:
+                result, followup_job_id = _execute_notification_job(app, job)
             else:
                 raise ValueError('Unsupported background job type.')
             job.status = 'Complete'
@@ -164,6 +184,8 @@ def execute_job(app, job_id, worker_id=None):
             job.locked_at = None
             job.locked_by = ''
             db.session.commit()
+            if followup_job_id:
+                enqueue_job(app, followup_job_id)
         except Exception as exc:
             job.error = str(exc)
             job.result_json = '{}'
@@ -176,6 +198,66 @@ def execute_job(app, job_id, worker_id=None):
                 job.status = 'Failed'
                 job.next_run_at = None
             db.session.commit()
+        finally:
+            clear_current_tenant()
+
+
+def _queue_next_notification_retry(app, job, created_by_id):
+    next_attempt_at = db.session.scalar(
+        select(func.min(NotificationDelivery.next_attempt_at)).where(
+            NotificationDelivery.status.in_(['pending', 'pending_configuration']),
+            NotificationDelivery.attempt_count < int(os.getenv('NOTIFICATION_MAX_ATTEMPTS', '4')),
+            NotificationDelivery.next_attempt_at.is_not(None),
+        )
+    )
+    if not next_attempt_at:
+        return None
+    existing = db.session.scalar(
+        select(BackgroundJob.id).where(
+            BackgroundJob.job_type == 'notification-retry',
+            BackgroundJob.status.in_(['Queued', 'Running']),
+            BackgroundJob.id != job.id,
+        ).limit(1)
+    )
+    if existing:
+        return None
+    followup = create_background_job(
+        app,
+        'notification-retry',
+        job.tenant_id,
+        created_by_id,
+        payload={'source_job_id': job.id},
+        next_run_at=next_attempt_at,
+    )
+    return followup.id
+
+
+def _execute_notification_job(app, job):
+    from .notifications import dispatch_scheduled_notifications, deliver_notification, retry_pending_deliveries
+
+    try:
+        payload = json.loads(job.payload_json or '{}')
+    except (TypeError, ValueError):
+        payload = {}
+
+    if job.job_type == 'notification-dispatch':
+        notification_ids = payload.get('notification_ids') if isinstance(payload.get('notification_ids'), list) else None
+        items = dispatch_scheduled_notifications(notification_ids=notification_ids, limit=25)
+        followup = _queue_next_notification_retry(app, job, job.created_by_id)
+        return {'processed': len(items), 'notification_ids': [item.id for item in items]}, followup
+
+    if job.job_type == 'notification-retry':
+        items = retry_pending_deliveries(limit=25)
+        followup = _queue_next_notification_retry(app, job, job.created_by_id)
+        return {'processed': len(items), 'delivery_ids': [item.id for item in items]}, followup
+
+    delivery_id = payload.get('delivery_id')
+    delivery = db.session.get(NotificationDelivery, int(delivery_id)) if delivery_id else None
+    if not delivery or not delivery.notification:
+        raise ValueError('Notification delivery not found.')
+    item = deliver_notification(delivery.notification, delivery.channel, delivery.recipient, existing_delivery=delivery)
+    followup = _queue_next_notification_retry(app, job, job.created_by_id)
+    return {'delivery_id': item.id, 'status': item.status}, followup
 
 
 def enqueue_job(app, job_id):
@@ -187,6 +269,10 @@ def enqueue_job(app, job_id):
         # The external worker polls the durable BackgroundJob row. The web
         # process must not execute work in its request process.
         return
+    with app.app_context():
+        job = db.session.get(BackgroundJob, job_id)
+        if job and job.next_run_at and job.next_run_at > utcnow():
+            return
     executor.submit(execute_job, app, job_id)
 
 
