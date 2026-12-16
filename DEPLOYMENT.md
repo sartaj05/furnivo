@@ -74,7 +74,9 @@ NOTIFICATION_MAX_ATTEMPTS=4
 NOTIFICATION_WEBHOOK_SECRET=callback-signing-secret
 ```
 
-Every delivery is stored with its status, provider message id, attempt count, error, and next retry time. The notification panel supports immediate broadcasts and future reminders. Use `POST /api/notifications/process-scheduled` from a scheduler to dispatch due reminders, and `POST /api/notifications/webhooks/<provider>` for signed provider delivery callbacks. The admin API also exposes `POST /api/notifications/deliveries/retry-pending` for retry processing. Feature 7 will move these processing calls into an external worker.
+Every delivery is stored with its status, provider message id, attempt count, error, and next retry time. The notification panel supports immediate broadcasts and future reminders. Use `POST /api/notifications/process-scheduled` from a scheduler to dispatch due reminders, and `POST /api/notifications/webhooks/<provider>` for signed provider delivery callbacks. The admin API also exposes `POST /api/notifications/deliveries/retry-pending` for retry processing.
+
+Production background jobs now run in a separate worker process. The web service uses `BACKGROUND_JOB_MODE=external`, while the Render blueprint includes a `furnivo-worker` service running `python -m backend.worker`. The worker polls queued `BackgroundJob` rows and processes one job at a time using the same PostgreSQL `DATABASE_URL` as the API. Queue locking and multi-worker concurrency hardening are covered by the next worker update.
 
 ### Live payments
 

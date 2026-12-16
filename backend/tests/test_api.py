@@ -8,9 +8,10 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from backend.extensions import db
-from backend.models import Customer, MfaSetting, Notification, NotificationDelivery, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
+from backend.models import BackgroundJob, Customer, MfaSetting, Notification, NotificationDelivery, Order, PaymentIntent, PaymentReconciliation, Quote, QuoteClientAccess, Subscription, User
 from backend.services.payments import normalize_webhook
 from backend.services.ops import backup_database, restore_test_backup, verify_backup
+from backend.services.jobs import process_next_job, worker_status
 from backend.routes.auth import _failed_logins
 
 
@@ -458,6 +459,20 @@ def test_background_worker_status_and_retry(client, admin_headers):
     created = client.post('/api/data-admin/jobs', headers=admin_headers, json={'job_type': 'catalog-reindex'})
     assert created.status_code == 202
     assert created.json['item']['status'] in {'Queued', 'Running', 'Complete'}
+
+
+def test_external_worker_processes_database_job(app):
+    app.config['BACKGROUND_JOB_MODE'] = 'external'
+    with app.app_context():
+        user = db.session.scalar(db.select(User).where(User.email == 'admin@furnivo.demo'))
+        job = BackgroundJob(job_type='catalog-reindex', tenant_id=user.active_tenant_id, created_by_id=user.id)
+        db.session.add(job)
+        db.session.commit()
+
+        assert worker_status(app.config)['provider'] == 'database-polling-worker'
+        assert process_next_job(app) is True
+        db.session.refresh(job)
+        assert job.status == 'Complete'
 
 
 def test_security_policy_and_login_lockout(client, app):

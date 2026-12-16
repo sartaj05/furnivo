@@ -54,6 +54,10 @@ services:
         value: "4"
       - key: NOTIFICATION_WEBHOOK_SECRET
         sync: false
+      - key: BACKGROUND_JOB_MODE
+        value: external
+      - key: WORKER_POLL_INTERVAL_SECONDS
+        value: "5"
       - key: AUTO_SEED
         value: "false"
       - key: ENVIRONMENT
@@ -118,3 +122,28 @@ services:
     envVars:
       - key: VITE_API_URL
         sync: false
+
+  - type: worker
+    name: furnivo-worker
+    runtime: python
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: python -m backend.worker
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: ENVIRONMENT
+        value: production
+      - key: AUTO_SEED
+        value: "false"
+      - key: BACKGROUND_JOB_MODE
+        value: external
+      - key: WORKER_POLL_INTERVAL_SECONDS
+        value: "5"
+      - key: WORKER_ONCE
+        value: "false"
+      - key: APP_VERSION
+        value: furnivo-worker

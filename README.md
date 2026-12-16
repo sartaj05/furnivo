@@ -359,8 +359,8 @@ The AI assistant works in demo mode without credentials. Configure `OPENAI_API_K
    - Add PostgreSQL integration tests and coverage thresholds for important backend routes.
 
 6. **Reliable background processing**
-   - Move notification retries, report refreshes, catalog indexing and scheduled reminders to an external worker or scheduler when usage grows.
-   - The current in-process job runner is suitable for low-volume deployments only.
+   - The production Render blueprint now includes a separate `furnivo-worker` service for database-backed jobs.
+   - Add durable queue locking, retry policies, scheduled notification dispatch and worker metrics before increasing worker concurrency.
 
 7. **Advanced reporting and integrations**
    - Add live profit-margin forecasting, capacity forecasting and customer lifetime value.
@@ -374,4 +374,4 @@ The AI assistant works in demo mode without credentials. Configure `OPENAI_API_K
 4. Configure external backups and test a restore.
 5. Enable real payment/notification providers only after their webhooks and failure paths are tested.
 
-The project does not need another business feature before the first deployment. The next best implementation is staging/production separation followed by external backups and full end-to-end deployment testing.
+The project does not need another business feature before the first deployment. The next best implementation is worker queue hardening followed by staging/production separation and full end-to-end deployment testing.

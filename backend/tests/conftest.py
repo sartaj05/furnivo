@@ -18,6 +18,8 @@ class TestConfig:
     DEFAULT_DEPOSIT_PERCENT = 30
     APP_VERSION = 'test'
     ENVIRONMENT = 'test'
+    BACKGROUND_JOB_MODE = 'thread'
+    WORKER_POLL_INTERVAL_SECONDS = 0.5
     REFRESH_TOKEN_DAYS = 30
     JWT_ACCESS_TOKEN_EXPIRES = __import__('datetime').timedelta(hours=1)
     JWT_TOKEN_LOCATION = ['headers', 'cookies']
