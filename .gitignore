@@ -18,3 +18,5 @@ backend/tests/.backups/
 backend/tests/.uploads/
 .env
 *.sqlite3
+mobile/.expo/
+mobile/.env
